@@ -1,9 +1,10 @@
 // 입력 기록: 화면이 틱마다의 입력을 적고, 판이 끝나면 서버로 보낸다. 서버는 같은 시드로 처음부터 다시 돌려 점수를 계산한다.
 // 크기를 줄이려고 "바뀐 틱"만 적는다: [이전 기록 이후 지난 틱 수, 좌우, 각도, 키 묶음, 장전 동작 번호]
-import { ACTION_LIST, score, type Action } from './game.ts';
+import { ACTION_LIST, score, recordTime, type Action } from './game.ts';
 import { Runner, canonInput, NO_INPUT, type TickInput } from './runner.ts';
 
-export const REPLAY_VERSION = 1;
+/** 입력이 결과에 주는 영향이 바뀌면 올린다 (2: 0.5 — 스위치 · 잠긴 문 · 경보기 · 방 15개) */
+export const REPLAY_VERSION = 2;
 /** 한 판의 최대 길이 (2시간). 이보다 긴 기록은 받지 않는다 */
 export const MAX_TICKS = 30 * 60 * 120;
 export const MAX_ENTRIES = MAX_TICKS;
@@ -57,7 +58,7 @@ export class Recorder {
 export function checkLog(x: unknown): string | null {
   if (typeof x !== 'object' || x === null) return '기록이 없어요';
   const l = x as Partial<ReplayLog>;
-  if (l.v !== REPLAY_VERSION) return '기록 형식이 달라요';
+  if (l.v !== REPLAY_VERSION) return '게임이 업데이트됐어요. 새로고침한 뒤 다시 해 주세요';
   if (!Number.isInteger(l.ticks) || l.ticks! < 1 || l.ticks! > MAX_TICKS) return '판 길이가 이상해요';
   if (!Array.isArray(l.e) || l.e.length < 1 || l.e.length > MAX_ENTRIES) return '기록이 이상해요';
   let sum = 0;
@@ -76,7 +77,8 @@ export function checkLog(x: unknown): string | null {
   return null;
 }
 
-export interface RunResult { won: boolean; room: number; kills: number; deaths: number; time: number; score: number; ticks: number }
+/** record: 기록 시간 (걸린 시간 + 재시도 × 10초, 밀리초. 순위 기준) */
+export interface RunResult { won: boolean; room: number; kills: number; deaths: number; time: number; score: number; ticks: number; record: number }
 
 /**
  * 서버 쪽: 시드와 기록으로 처음부터 다시 돌린다 (checkLog 를 통과한 기록만).
@@ -110,7 +112,7 @@ export class ReplayCursor {
   }
   result(): RunResult {
     const s = this.r.state;
-    return { won: s.won, room: s.room, kills: s.kills, deaths: s.deaths, time: Math.floor(s.time), score: score(s), ticks: this.r.ticks };
+    return { won: s.won, room: s.room, kills: s.kills, deaths: s.deaths, time: Math.floor(s.time), score: score(s), ticks: this.r.ticks, record: recordTime(s) };
   }
 }
 

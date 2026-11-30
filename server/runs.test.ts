@@ -67,3 +67,22 @@ test('DB 에 닿지 못해도 점수는 검증하고, 저장하지 못했다고 
   const r = await finishRun(down, a.token, play(a.seed, 60).log, t0 + 5_000);
   assert.ok(r.ok && r.saved === false);
 });
+
+test('판을 시작한 뒤 게임 버전이 바뀌었으면 검증하지 않는다 (규칙이 달라 다시 돌릴 수 없음)', async () => {
+  const t0 = 9_200_000;
+  const a = issueRun(t0, '0.0.1');
+  const r = await finishRun(new MemoryStore(), a.token, play(a.seed, 60).log, t0 + 5_000);
+  assert.ok(!r.ok && r.error.includes('업데이트'));
+  // 버전이 없는 토큰(0.4 까지의 서버가 준 것)도 받지 않는다
+  const b = issueRun(t0, null);
+  const r2 = await finishRun(new MemoryStore(), b.token, play(b.seed, 60).log, t0 + 5_000);
+  assert.ok(!r2.ok && r2.error.includes('업데이트'));
+});
+
+test('예전 형식의 입력 기록(REPLAY_VERSION 이 다름)은 받지 않는다', async () => {
+  const t0 = 9_300_000;
+  const a = issueRun(t0);
+  const log = play(a.seed, 60).log;
+  const r = await finishRun(new MemoryStore(), a.token, { ...log, v: 1 }, t0 + 5_000);
+  assert.ok(!r.ok && r.error.includes('업데이트'));
+});

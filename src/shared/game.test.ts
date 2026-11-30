@@ -5,14 +5,14 @@ import { ROOMS, parseRoom } from './level.ts';
 
 const run = (s: ReturnType<typeof newGame>, inp = IDLE, n = 1) => { for (let i = 0; i < n; i++) step(s, inp, TICK); };
 const enemy = (s: ReturnType<typeof newGame>, over: Partial<Enemy>): Enemy =>
-  ({ id: 999, kind: 'bug', x: s.p.x + 200, y: s.p.y, vy: 0, hp: 1, dir: -1, alert: 0, aimT: 0, aimAng: Math.PI, cd: 99, burst: 0, burstT: 0, sees: false, heard: 0, ...over });
+  ({ id: 999, kind: 'bug', x: s.p.x + 200, y: s.p.y, vy: 0, hp: 1, dir: -1, alert: 0, aimT: 0, aimAng: Math.PI, cd: 99, burst: 0, burstT: 0, sees: false, heard: 0, turnT: 0, phase: '', phaseT: 0, spawnT: 8, summoned: false, anchor: 0, hits: 0, ...over });
 
 test('모든 방: 시작 자리는 바닥 위, 문이 있고, 적은 땅 위에 서 있다', () => {
   for (const r of ROOMS) {
     const m = parseRoom(r);
     assert.ok(solid(m, m.start.x, m.start.y + 4), `${r.name} 시작 자리 아래가 바닥이 아님`);
     assert.ok(m.tiles.includes(3), `${r.name} 문 없음`);
-    for (const e of m.enemies) assert.ok(solid(m, e.x, e.y + 4), `${r.name} ${e.kind} 가 공중에 있음`);
+    for (const e of m.enemies) if (!ENEMY[e.kind].flying) assert.ok(solid(m, e.x, e.y + 4), `${r.name} ${e.kind} 가 공중에 있음`); // 드론은 공중에 둔다
     assert.ok(r.rows.every(row => row.length === r.rows[0].length), `${r.name} 줄 길이가 다름`);
   }
 });

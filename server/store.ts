@@ -56,6 +56,8 @@ const CREATE = `CREATE TABLE IF NOT EXISTS runs (
   ticks          integer,
   log_gz         bytea
 )`;
+/** 0.5 에서 더한 열. 예전 행은 그대로 읽힌다 (값은 NULL) */
+const MIGRATE = ['ALTER TABLE runs ADD COLUMN IF NOT EXISTS record_ms integer'];
 
 export class PostgresStore implements RunStore {
   readonly kind = 'postgres';
@@ -83,7 +85,7 @@ export class PostgresStore implements RunStore {
   }
 
   private ensure(): Promise<void> {
-    this.ready ??= this.tx(async c => { await c.query(CREATE); }).catch(e => { this.ready = null; throw e; });
+    this.ready ??= this.tx(async c => { await c.query(CREATE); for (const q of MIGRATE) await c.query(q); }).catch(e => { this.ready = null; throw e; });
     return this.ready;
   }
 
@@ -102,8 +104,8 @@ export class PostgresStore implements RunStore {
     const gz = gzipSync(Buffer.from(JSON.stringify(log)));
     await this.tx(async c => {
       await c.query(
-        'UPDATE runs SET finished_at = now(), score = $2, won = $3, room = $4, kills = $5, deaths = $6, time_s = $7, ticks = $8, log_gz = $9 WHERE rid = $1',
-        [rid, res.score, res.won, res.room, res.kills, res.deaths, res.time, res.ticks, gz]);
+        'UPDATE runs SET finished_at = now(), score = $2, won = $3, room = $4, kills = $5, deaths = $6, time_s = $7, ticks = $8, log_gz = $9, record_ms = $10 WHERE rid = $1',
+        [rid, res.score, res.won, res.room, res.kills, res.deaths, res.time, res.ticks, gz, res.record]);
     });
   }
 

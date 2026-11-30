@@ -13,14 +13,16 @@ const SECRET = process.env.SESSION_SECRET?.trim() || randomBytes(32).toString('h
 /** 토큰 유효 시간: 판 최대 길이(2시간) + 여유 */
 export const TOKEN_TTL_MS = 3 * 60 * 60 * 1000;
 
-interface TokenBody { rid: string; seed: number; iat: number }
+/** ver: 판을 시작한 게임 버전 (검증할 때 서버 버전이 다르면 규칙이 달라 다시 돌릴 수 없다) */
+interface TokenBody { rid: string; seed: number; iat: number; ver?: string }
 
 const sign = (data: string) => createHmac('sha256', SECRET).update(data).digest('base64url');
 
-export function issueRun(now = Date.now()): { token: string; seed: number } {
-  const body: TokenBody = { rid: randomBytes(9).toString('base64url'), seed: randomInt(2 ** 31), iat: now };
+/** ver 를 null 로 주면 버전 없는 토큰 (0.4 까지의 서버가 준 것과 같은 모양. 시험용) */
+export function issueRun(now = Date.now(), ver: string | null = APP_VERSION): { token: string; seed: number; version: string } {
+  const body: TokenBody = { rid: randomBytes(9).toString('base64url'), seed: randomInt(2 ** 31), iat: now, ...(ver === null ? {} : { ver }) };
   const data = Buffer.from(JSON.stringify(body)).toString('base64url');
-  return { token: `${data}.${sign(data)}`, seed: body.seed };
+  return { token: `${data}.${sign(data)}`, seed: body.seed, version: ver ?? '' };
 }
 
 export function readToken(token: unknown): TokenBody | null {
@@ -52,6 +54,9 @@ export function precheckToken(token: unknown, now = Date.now()): { ok: true } | 
   if (!t) return { ok: false, status: 400, error: '판 토큰이 올바르지 않아요' };
   if (now - t.iat > TOKEN_TTL_MS) return { ok: false, status: 400, error: '너무 오래된 판이에요' };
   if (used.has(t.rid)) return { ok: false, status: 409, error: '이미 올린 판이에요' };
+  // 판을 시작한 뒤 게임이 업데이트됐으면, 같은 입력이라도 결과가 달라 검증할 수 없다
+  // (버전이 없는 토큰은 0.4 까지의 서버가 준 것이므로 받지 않는다)
+  if (t.ver !== APP_VERSION) return { ok: false, status: 409, error: '게임이 업데이트됐어요. 새로고침한 뒤 다시 해 주세요' };
   return { ok: true };
 }
 

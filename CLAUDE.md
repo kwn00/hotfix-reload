@@ -26,12 +26,19 @@ Friday Deploy 세계관의 직접 장전 사이드뷰 액션 웹 게임이다 (�
 - **화면은 `snapshot()` 으로 그린다**: 화면은 `snapshot()`(`src/shared/protocol.ts`)이 골라 낸 것으로 그린다. 탄 수는 점검할 때만 담는다.
   벽 · 책상 너머의 적 · 탄 · 탄창도 보여 주되, 주인공 시야선 밖이면(`seen: false`) 살짝 흐리게 그린다. 게임 규칙을 화면 코드에 두지 않는다.
 - **화면에 문자열 넣기**: `textContent` 만 쓴다 (`innerHTML` 금지).
-- **무료 서버의 한계**: 0.1 CPU, 512MB, 15분 동안 접속이 없으면 잠든다. 검증(다시 돌리기)은 한 번에 하나씩 한다. 틱 비용이 늘어나는 변경은 재서 확인한다 (지금 10분 판 검증 ≈ CPU 1개 기준 55ms).
+- **무료 서버의 한계**: 0.1 CPU, 512MB, 15분 동안 접속이 없으면 잠든다. 검증(다시 돌리기)은 한 번에 하나씩 한다. 틱 비용이 늘어나는 변경은 재서 확인한다 (지금 10분 판 검증 ≈ CPU 1개 기준 170ms, 0.1 CPU 에서 약 1.7초. 검증은 나눠 돌아 서버를 막지 않는다).
 - **화면 크기**: 데스크톱(키보드 · 마우스) 전용이다. 폭 768px(태블릿 기준점) 미만은 "지원하지 않는 화면" 안내로 덮는다 (`#unsupported`).
   터치 조작은 만들지 않는다. 화면을 바꿨으면 768px 폭부터 넓은 데스크톱까지 확인한다.
 - **문서와 문구**: 한국어로 쓴다. 게임 안 문구는 쉬운 말로 쓴다.
 - **판 기록은 지우지 않는다**: DB 의 `runs` 표(검증 결과 · 입력 기록)는 사용자가 분명하게 지우라고 하기 전에는 지우거나, 못 읽게 만드는 변경을 하지 않는다 (나중에 리더보드가 된다).
   표의 모양을 바꿀 때는 예전 행을 그대로 읽을 수 있게 한다 (열 추가는 `ADD COLUMN IF NOT EXISTS`).
+
+## 레벨을 고칠 때
+
+- 지도 문법은 `src/shared/level.ts` 맨 위, 방 목록과 물리 기준은 `docs/design/content-0.5.md`.
+- `level.test.ts` 가 모든 방을 검사한다: 모양 규칙, **시작 자리에서 문까지 실제 물리(movePlayer)로 갈 수 있는지**, **갈 수 있는 모든 자리에서 다시 문까지 갈 수 있는지**(빠지면 못 나오는 구덩이 · 막다른 곳 금지. 유리는 그대로 · 모두 깸 · 하나씩 깸으로 본다), 탄이 모자라지 않은지(어림).
+  최대 점프는 2칸(90px)이다. 3칸 벽은 못 넘는다.
+- 첫 방(B1 · 탕비실)의 모양은 여러 테스트가 기대므로 바꾸지 않는다.
 
 ## 검증
 
@@ -47,7 +54,8 @@ npm run build       # 화면 빌드
 
 ## 구조
 
-- `src/shared` — 서버와 화면이 함께 쓰는 것: 총(`gun.ts`), 방 지도(`level.ts`), 시뮬레이션(`game.ts`), 결정적 수학(`dmath.ts`), 판 진행기(`runner.ts`), 입력 기록 · 다시 돌리기(`replay.ts`), 화면에 그릴 것(`protocol.ts`), 버전과 새 소식(`releases.ts`)
+- `src/shared` — 서버와 화면이 함께 쓰는 것: 총(`gun.ts`), 방 지도와 지도 문법(`level.ts`), 레벨 검사 도구(`levelcheck.ts`), 시뮬레이션(`game.ts`), 결정적 수학(`dmath.ts`), 판 진행기(`runner.ts`), 입력 기록 · 다시 돌리기(`replay.ts`), 화면에 그릴 것(`protocol.ts`), 버전과 새 소식(`releases.ts`)
 - `server` — 진입점 · 정적 파일 · API(`index.ts`), 판 토큰 · 검증(`runs.ts`), 판 기록 저장소(`store.ts`: DATABASE_URL 이 있으면 PostgreSQL(Neon), 없으면 메모리), 요청 제한(`security.ts`)
-- `src/client` — 판 돌리기 · 입력 · HUD · 검증 올리기(`main.ts`), three.js 화면(`scene.ts`), 아래의 총 리그(`rig.ts`), 픽셀 스프라이트(`art.ts`), 키(`keys.ts`), 조작법(`guide.ts`), 새 소식(`news.ts`), 효과음(`sound.ts`), `index.html`
+- `src/client` — 판 돌리기 · 입력 · HUD · 검증 올리기(`main.ts`), three.js 화면(`scene.ts`), 아래의 총 리그(`rig.ts`), 픽셀 스프라이트(`art.ts`), 키(`keys.ts`), 조작법(`guide.ts`), 기록 시간 표시(`format.ts`), 새 소식(`news.ts`), 효과음(`sound.ts`), `index.html`
 - `docs/releases/` — 버전별 GitHub 릴리즈 본문
+- `docs/design/` — 컨텐츠 기획 (방 목록 · 적 · 보스 · 장치 · 레벨을 만들 때의 물리)

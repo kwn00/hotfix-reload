@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Runner, type TickInput, NO_INPUT } from './runner.ts';
-import { Recorder, replay, checkLog } from './replay.ts';
+import { Recorder, replay, checkLog, REPLAY_VERSION } from './replay.ts';
 import { mulberry32, ACTION_LIST, score } from './game.ts';
 
 /** 사람처럼 무작위로 누르는 입력 */
@@ -39,8 +39,9 @@ test('조준을 계속 움직여도 쏘지 않으면 기록이 작다', () => {
 });
 
 test('이상한 기록은 받지 않는다', () => {
-  for (const bad of [null, {}, { v: 1, ticks: 0, e: [] }, { v: 1, ticks: 10, e: [[1, 2, 0, 0, 0]] }, { v: 1, ticks: 10, e: [[1, 0, 99, 0, 0]] },
-    { v: 1, ticks: 5, e: [[1, 0, 0, 0, 0], [9, 0, 0, 0, 0]] }, { v: 1, ticks: 10, e: [[1, 0, 0, 1024, 0]] }, { v: 1, ticks: 10, e: [[1, 0, 0, 0, 99]] }, { v: 2, ticks: 1, e: [[1, 0, 0, 0, 0]] }]) {
+  const V = REPLAY_VERSION;
+  for (const bad of [null, {}, { v: V, ticks: 0, e: [] }, { v: V, ticks: 10, e: [[1, 2, 0, 0, 0]] }, { v: V, ticks: 10, e: [[1, 0, 99, 0, 0]] },
+    { v: V, ticks: 5, e: [[1, 0, 0, 0, 0], [9, 0, 0, 0, 0]] }, { v: V, ticks: 10, e: [[1, 0, 0, 1024, 0]] }, { v: V, ticks: 10, e: [[1, 0, 0, 0, 99]] }, { v: V + 1, ticks: 1, e: [[1, 0, 0, 0, 0]] }]) {
     assert.notEqual(checkLog(bad), null, JSON.stringify(bad));
   }
 });
