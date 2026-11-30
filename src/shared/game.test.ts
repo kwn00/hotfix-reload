@@ -12,7 +12,7 @@ test('모든 방: 시작 자리는 바닥 위, 문이 있고, 적은 땅 위에 
     const m = parseRoom(r);
     assert.ok(solid(m, m.start.x, m.start.y + 4), `${r.name} 시작 자리 아래가 바닥이 아님`);
     assert.ok(m.tiles.includes(3), `${r.name} 문 없음`);
-    for (const e of m.enemies) assert.ok(solid(m, e.x, e.y + 4), `${r.name} ${e.kind} 가 공중에 있음`);
+    for (const e of m.enemies) if (!ENEMY[e.kind].flying) assert.ok(solid(m, e.x, e.y + 4), `${r.name} ${e.kind} 가 공중에 있음`); // 드론은 공중에 둔다
     assert.ok(r.rows.every(row => row.length === r.rows[0].length), `${r.name} 줄 길이가 다름`);
   }
 });

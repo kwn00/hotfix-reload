@@ -511,7 +511,8 @@ export class Scene3D {
       // 통풍구 판: 몸 가운데쯤에 겹친다
       const v = spriteMesh(SPRITES.MONOLITH_VENT);
       const vm = new THREE.MeshBasicMaterial({ map: (v.material as THREE.MeshStandardMaterial).map, transparent: true, opacity: 0.12, toneMapped: false });
-      vent = new THREE.Mesh(v.geometry, vm); vent.position.set(0, ENEMY.monolith.h * 0.38, 2); group.add(vent);
+      // 그림의 닫힌 통풍구 자리(발에서 20~36px 위, 가로 가운데)에 겹친다
+      vent = new THREE.Mesh(v.geometry, vm); vent.position.set(0, 20, 2); group.add(vent);
     }
     this.dyn.add(group);
     return { group, body, gun, laser, shadow, kind: e.kind, lastX: e.x, fade: 0, vent, extra: 1 };
