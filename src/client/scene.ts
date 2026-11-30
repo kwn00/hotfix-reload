@@ -39,7 +39,7 @@ function wallTexture(kind: 'office' | 'server' | 'roof') {
 }
 
 /** fade: 보이는 정도 (0~1). 시야선 안이면 1, 밖이면 DIM 쪽으로 서서히 바뀐다. 사라지면(쓰러짐 · 주움) 0 까지 흐려진 뒤 지운다 */
-interface Actor { group: THREE.Group; body: THREE.Mesh; gun: THREE.Mesh; laser: THREE.Line; shadow: THREE.Mesh; kind: string; lastX: number; fade: number }
+interface Actor { group: THREE.Group; body: THREE.Mesh; gun: THREE.Mesh; laser: THREE.Line; shadow: THREE.Mesh; kind: string; lastX: number; fade: number; vent: THREE.Mesh | null; extra: number }
 /** 시야선 밖일 때 보이는 정도 (가려져 있어도 보이되 살짝 흐리게) */
 const DIM = 0.35;
 const FADE_TIME = 0.25;
@@ -69,6 +69,17 @@ export class Scene3D {
   private shake = 0;
   private ambient = new THREE.AmbientLight(0x8890c0, 1.1);
   private blinkers: THREE.Mesh[] = [];
+  private hemi = new THREE.HemisphereLight(0xb4befe, 0x313244, 0.9);
+  /** 형광등 빛 (어두운 방에서는 꺼진다) */
+  private lampLights: THREE.PointLight[] = [];
+  private lampBars: THREE.Mesh[] = [];
+  /** 불이 켜진 정도 (0~1, 서서히 바뀐다) */
+  private lit = 1;
+  /** 유리 타일 → 그림 (깨지면 숨긴다) */
+  private glass = new Map<number, THREE.Mesh>();
+  private switchLamps: THREE.Mesh[] = [];
+  private sirens = new Map<number, { box: THREE.Mesh; light: THREE.PointLight }>();
+  private items = new Map<number, { m: THREE.Mesh; fade: number }>();
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -77,7 +88,7 @@ export class Scene3D {
     this.renderer.toneMappingExposure = 1.35;
     this.scene.background = new THREE.Color(0x0b0b12);
     this.scene.fog = new THREE.Fog(0x0b0b12, 700, 1800);
-    this.scene.add(this.ambient, new THREE.HemisphereLight(0xb4befe, 0x313244, 0.9), this.roomGroup, this.dyn);
+    this.scene.add(this.ambient, this.hemi, this.roomGroup, this.dyn);
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -117,6 +128,10 @@ export class Scene3D {
     for (const it of this.mags.values()) { this.dyn.remove(it.m); (it.m.material as THREE.Material).dispose(); } this.mags.clear();
     this.roomGroup.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); const mm = o.material as THREE.Material | THREE.Material[]; (Array.isArray(mm) ? mm : [mm]).forEach(x => { (x as THREE.MeshStandardMaterial).map?.dispose(); x.dispose(); }); } });
     this.roomGroup.clear(); this.blinkers = [];
+    this.lampLights = []; this.lampBars = []; this.glass.clear(); this.switchLamps = [];
+    for (const v of this.sirens.values()) { this.dyn.remove(v.box); this.dyn.remove(v.light); } this.sirens.clear();
+    for (const v of this.items.values()) { this.dyn.remove(v.m); (v.m.material as THREE.Material).dispose(); } this.items.clear();
+    this.lit = r.dark ? 0 : 1;
     const kind = r.name.includes('서버') ? 'server' : r.name.includes('옥상') ? 'roof' : 'office';
     const W = r.w * TILE, H = r.h * TILE;
 
@@ -191,8 +206,8 @@ export class Scene3D {
     for (const d of r.decor) {
       if (d.kind === 'lamp') {
         const bar = new THREE.Mesh(new THREE.BoxGeometry(48, 3, 20), new THREE.MeshBasicMaterial({ color: 0xf5f5ff }));
-        bar.position.set(d.x, -d.y + 2, 10); this.roomGroup.add(bar);
-        if (lamps++ < 6) { const l = new THREE.PointLight(0xdfe6ff, 90, 520, 1); l.position.set(d.x, -d.y - 10, 40); this.roomGroup.add(l); }
+        bar.position.set(d.x, -d.y + 2, 10); this.roomGroup.add(bar); this.lampBars.push(bar);
+        if (lamps++ < 6) { const l = new THREE.PointLight(0xdfe6ff, 90, 520, 1); l.position.set(d.x, -d.y - 10, 40); this.roomGroup.add(l); this.lampLights.push(l); }
       } else if (d.kind === 'rack') {
         const rack = new THREE.Mesh(new THREE.BoxGeometry(TILE, TILE, 40), new THREE.MeshStandardMaterial({ color: 0x181825, roughness: 0.5, metalness: 0.4 }));
         rack.position.set(d.x, -d.y - TILE / 2, -DEPTH / 2 + 22); this.roomGroup.add(rack);
@@ -206,6 +221,24 @@ export class Scene3D {
         const frame = new THREE.Mesh(new THREE.PlaneGeometry(TILE * 1.6, 2), new THREE.MeshBasicMaterial({ color: 0x6c7086 }));
         frame.position.set(d.x, -d.y - TILE * 1.2, -DEPTH / 2 + 1.5); this.roomGroup.add(frame);
       }
+    }
+
+    // 유리: 푸르스름한 반투명 판 (깨지면 숨긴다)
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x89dceb, transparent: true, opacity: 0.22, roughness: 0.1, metalness: 0.3, emissive: 0x89dceb, emissiveIntensity: 0.08, depthWrite: false });
+    const glassGeo = new THREE.BoxGeometry(TILE - 2, TILE, 10);
+    for (let i = 0; i < this.tiles.length; i++) if (this.tiles[i] === 4) {
+      const g = new THREE.Mesh(glassGeo, glassMat);
+      g.position.set((i % r.w) * TILE + TILE / 2, -(Math.floor(i / r.w) * TILE + TILE / 2), 0);
+      this.roomGroup.add(g); this.glass.set(i, g);
+    }
+    // 전등 스위치: 벽의 작은 판 + 불빛 표시
+    for (const w of r.switches) {
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(12, 18, 4), new THREE.MeshStandardMaterial({ color: 0xbac2de, roughness: 0.6 }));
+      plate.position.set(w.x, -w.y, -DEPTH / 2 + 3); this.roomGroup.add(plate);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 2), new THREE.MeshBasicMaterial({ color: 0xa6e3a1 }));
+      lamp.position.set(w.x, -w.y + 4, -DEPTH / 2 + 6); this.roomGroup.add(lamp); this.switchLamps.push(lamp);
+      const tag = new THREE.Mesh(new THREE.PlaneGeometry(TILE * 0.9, TILE * 0.45), new THREE.MeshBasicMaterial({ map: this.textTex('E', '#f9e2af'), transparent: true }));
+      tag.position.set(w.x, -w.y + 20, -DEPTH / 2 + 4); this.roomGroup.add(tag);
     }
 
     // 문: 롤백 터미널 ($_ 가 빛난다)
@@ -270,6 +303,7 @@ export class Scene3D {
       let a = this.actors.get(e.id);
       if (!a) { a = this.makeActor(e); this.actors.set(e.id, a); }
       a.fade = toward(a.fade, e.seen ? 1 : DIM, dt);
+      a.extra = e.fade;
       this.setFade(a);
       const p0 = prevE.get(e.id) ?? e;
       const ex = lerp(p0.x, e.x), ey = lerp(p0.y, e.y);
@@ -281,6 +315,12 @@ export class Scene3D {
       const d = ENEMY[e.kind];
       const ang = e.aim ?? (e.dir > 0 ? 0 : Math.PI);
       a.gun.position.set(0, d.h * 0.7, 3); a.gun.rotation.z = -ang; a.gun.scale.y = Math.cos(ang) >= 0 ? 1 : -1;
+      // 보스 · 드론은 총을 따로 들지 않는다
+      if (d.boss || d.flying) a.gun.visible = false;
+      // 드론은 살짝 흔들린다
+      if (d.flying) { a.body.rotation.z = Math.sin(now / 120 + e.id) * 0.08; a.shadow.visible = false; }
+      // 모놀리스의 통풍구: 열렸을 때 빛난다 (이때만 맞는다)
+      if (a.vent) { const vm = a.vent.material as THREE.MeshBasicMaterial; vm.opacity = e.vuln ? 0.75 + 0.25 * Math.sin(now / 60) : 0.12; a.vent.scale.x = -e.dir; }
       // 조준선: 쏘기 전에 빨갛게 보인다
       a.laser.visible = e.aim !== null;
       if (e.aim !== null) {
@@ -333,6 +373,53 @@ export class Scene3D {
       else (it.m.material as THREE.MeshStandardMaterial).opacity = it.fade;
     }
 
+    // 커피
+    const seenI = new Set<number>();
+    for (const it of s.items) {
+      seenI.add(it.id);
+      let v = this.items.get(it.id);
+      if (!v) {
+        const sm = spriteMesh(SPRITES.COFFEE); const mat = (sm.material as THREE.MeshStandardMaterial).clone(); mat.alphaTest = 0.01; mat.opacity = 0;
+        mat.emissive.setHex(0x3a2a10); v = { m: new THREE.Mesh(sm.geometry, mat), fade: 0 };
+        this.items.set(it.id, v); this.dyn.add(v.m);
+      }
+      v.fade = toward(v.fade, it.seen ? 1 : DIM, dt);
+      (v.m.material as THREE.MeshStandardMaterial).opacity = v.fade;
+      v.m.position.set(it.x, -it.y + 2 + Math.sin(now / 350 + it.id) * 1.5, 6);
+    }
+    for (const [id, v] of this.items) if (!seenI.has(id)) {
+      v.fade -= dt / FADE_TIME;
+      if (v.fade <= 0) { this.dyn.remove(v.m); (v.m.material as THREE.Material).dispose(); this.items.delete(id); }
+      else (v.m.material as THREE.MeshStandardMaterial).opacity = v.fade;
+    }
+
+    // 경보기: 울리는 동안 빨갛게 깜빡인다. 부서지면 꺼진다
+    for (const a of s.sirens) {
+      let v = this.sirens.get(a.id);
+      if (!v) {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(14, 14, 6), new THREE.MeshStandardMaterial({ color: 0x45475a, emissive: 0xf38ba8, emissiveIntensity: 0.4 }));
+        box.position.set(a.x, -a.y, -10);
+        const light = new THREE.PointLight(0xff3050, 0, 360, 1); light.position.set(a.x, -a.y, 30);
+        v = { box, light }; this.sirens.set(a.id, v); this.dyn.add(box, light);
+      }
+      const mat = v.box.material as THREE.MeshStandardMaterial;
+      const blink = a.t >= 0 && Math.floor(now / 150) % 2 === 0;
+      mat.emissiveIntensity = !a.alive ? 0 : a.t >= 0 ? (blink ? 3 : 0.6) : 0.4;
+      mat.color.setHex(a.alive ? 0x45475a : 0x1e1e2e);
+      v.light.intensity = blink ? 160 : 0;
+    }
+
+    // 유리: 깨진 것은 숨긴다 (다시 하면 되살아난다)
+    const broken = new Set(s.broken);
+    for (const [i, g] of this.glass) g.visible = !broken.has(i);
+
+    // 불: 어두운 방은 형광등이 꺼지고 전체가 어두워진다 (서서히)
+    this.lit += ((s.lights ? 1 : 0) - this.lit) * Math.min(1, dt * 5);
+    for (const l of this.lampLights) l.intensity = 90 * this.lit;
+    for (const b of this.lampBars) (b.material as THREE.MeshBasicMaterial).color.setScalar(0.25 + 0.75 * this.lit);
+    for (const sl of this.switchLamps) (sl.material as THREE.MeshBasicMaterial).color.setHex(s.lights ? 0xa6e3a1 : 0x585b70);
+    this.hemi.intensity = 0.25 + 0.65 * this.lit;
+
     // 총구 화염 · 불꽃
     for (const f of fresh ? s.flashes : []) {
       const l = this.flashLights.find(x => x.intensity < 0.5) ?? this.flashLights[0];
@@ -351,6 +438,7 @@ export class Scene3D {
     // 슬로모션: 화면이 차가워지고 카메라가 다가간다
     this.slow += ((s.slowmo ? 1 : 0) - this.slow) * Math.min(1, dt * 6);
     this.ambient.color.setRGB(0.53 - 0.25 * this.slow, 0.56 - 0.05 * this.slow, 0.75 + 0.25 * this.slow);
+    this.ambient.intensity = 0.35 + 0.75 * this.lit;
     this.bloom.strength = 0.85 + 0.6 * this.slow;
 
     // 카메라: 살짝 위에서 내려다보며 따라간다 (조준 방향으로 조금 앞을 본다)
@@ -389,7 +477,7 @@ export class Scene3D {
 
   /** 적 하나의 보이는 정도를 그림에 반영 (몸은 투명도, 총 · 그림자는 시야선 안일 때만) */
   private setFade(a: Actor) {
-    (a.body.material as THREE.MeshStandardMaterial).opacity = a.fade;
+    (a.body.material as THREE.MeshStandardMaterial).opacity = a.fade * a.extra;
     a.gun.visible = a.fade > 0.6;
     a.shadow.visible = a.fade > 0.6;
   }
@@ -401,9 +489,13 @@ export class Scene3D {
   }
 
   private makeActor(e: EnemyView): Actor {
-    const rows = e.kind === 'npe' ? SPRITES.NPE : e.kind === 'conflict' ? SPRITES.CONFLICT : e.kind === 'debt' ? SPRITES.DEBT : SPRITES.BUG;
+    const ROWS: Record<string, readonly string[]> = {
+      bug: SPRITES.BUG, npe: SPRITES.NPE, conflict: SPRITES.CONFLICT, debt: SPRITES.DEBT, legacy: SPRITES.LEGACY, qa: SPRITES.QA,
+      drone: SPRITES.DRONE, merge: SPRITES.MERGE, monolith: SPRITES.MONOLITH, monday: SPRITES.MONDAY,
+    };
+    const rows = ROWS[e.kind] ?? SPRITES.BUG;
     let parts = this.actorParts.get(e.kind);
-    if (!parts) { parts = { body: spriteMesh(rows), gun: spriteMesh(SPRITES.ENEMY_GUN, 'left') }; this.actorParts.set(e.kind, parts); }
+    if (!parts) { parts = { body: spriteMesh(rows), gun: spriteMesh(e.kind === 'qa' ? SPRITES.QA_GUN : SPRITES.ENEMY_GUN, 'left') }; this.actorParts.set(e.kind, parts); }
     const mat = (parts.body.material as THREE.MeshStandardMaterial).clone();
     // 서서히 나타나고 흐려지게: 투명도로 섞는다 (그림의 빈칸은 여전히 버린다)
     mat.alphaTest = 0.01; mat.opacity = 0;
@@ -414,8 +506,15 @@ export class Scene3D {
     const shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
     shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.5;
     const group = new THREE.Group(); group.add(body, gun, laser, shadow);
+    let vent: THREE.Mesh | null = null;
+    if (e.kind === 'monolith') {
+      // 통풍구 판: 몸 가운데쯤에 겹친다
+      const v = spriteMesh(SPRITES.MONOLITH_VENT);
+      const vm = new THREE.MeshBasicMaterial({ map: (v.material as THREE.MeshStandardMaterial).map, transparent: true, opacity: 0.12, toneMapped: false });
+      vent = new THREE.Mesh(v.geometry, vm); vent.position.set(0, ENEMY.monolith.h * 0.38, 2); group.add(vent);
+    }
     this.dyn.add(group);
-    return { group, body, gun, laser, shadow, kind: e.kind, lastX: e.x, fade: 0 };
+    return { group, body, gun, laser, shadow, kind: e.kind, lastX: e.x, fade: 0, vent, extra: 1 };
   }
 
   /** 조준선이 벽에 닿는 길이 (지형은 모두에게 보이는 정보) */

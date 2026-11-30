@@ -3,6 +3,7 @@
 import type { SnapMsg, RoomMsg } from '../shared/protocol.ts';
 import { roomMsg, snapshot } from '../shared/protocol.ts';
 import { TICK, type Action } from '../shared/game.ts';
+import { APP_VERSION } from '../shared/releases.ts';
 import { Runner, type TickInput } from '../shared/runner.ts';
 import { Recorder } from '../shared/replay.ts';
 import { sfx } from './sound.ts';
@@ -88,7 +89,14 @@ startBtn.addEventListener('click', async () => {
     const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 70_000);
     const r = await fetch('/api/run/start', { method: 'POST', signal: ctl.signal });
     clearTimeout(timer);
-    if (r.ok) { const j = await r.json() as { token?: unknown; seed?: unknown }; if (typeof j.token === 'string' && Number.isInteger(j.seed)) { token = j.token; seed = j.seed as number; } }
+    if (r.ok) {
+      const j = await r.json() as { token?: unknown; seed?: unknown; version?: unknown };
+      // 서버가 새 버전이면 이 화면(옛 버전)으로 한 판은 검증할 수 없다: 새로고침을 권한다
+      if (typeof j.version === 'string' && j.version !== APP_VERSION) {
+        statusEl.textContent = '새 버전이 나왔어요. 새로고침(F5)한 뒤 시작해 주세요.'; startBtn.disabled = false; return;
+      }
+      if (typeof j.token === 'string' && Number.isInteger(j.seed)) { token = j.token; seed = j.seed as number; }
+    }
   } catch { /* 오프라인으로 진행 */ }
   runner = new Runner(seed); recorder = new Recorder();
   room = null; snap = prev = null; acc = 0; paused = false; finishing = false; resultText = '';
@@ -164,6 +172,9 @@ function currentAim(): number {
 // ---------- HUD ----------
 const upEl = $('uptime'), focusEl = $('focus'), alarmEl = $('alarm'), roomEl = $('roomname'), statsEl = $('stats'), checkEl = $('check');
 const logEl = $('log'), centerEl = $('center'), slowEl = $('slowfx');
+const timerEl = $('timer'), bossBar = $('bossbar'), bossName = $('bossname'), bossHp = $('bosshp'), actCard = $('actcard');
+/** 기록 시간 표시: 분:초.십분의일초 */
+const fmt = (ms: number) => { const t = Math.max(0, ms) / 1000, m = Math.floor(t / 60); return `${m}:${(t - m * 60).toFixed(1).padStart(4, '0')}`; };
 const ALARM = { calm: '정상', alert: '경고', alarmed: '장애' } as const;
 let lastLog = '';
 function hudUpdate(s: SnapMsg) {
@@ -172,6 +183,9 @@ function hudUpdate(s: SnapMsg) {
   alarmEl.textContent = ALARM[s.alarm]; alarmEl.className = `alarm ${s.alarm}`;
   roomEl.textContent = room ? `${room.name} (${room.room + 1}/${room.rooms})` : '';
   statsEl.textContent = `처치 ${s.kills} · 재시도 ${s.deaths}`;
+  timerEl.textContent = `⏱ ${fmt(s.record)}`;
+  bossBar.classList.toggle('hidden', !s.boss);
+  if (s.boss) { bossName.textContent = s.boss.name; bossHp.style.width = `${(s.boss.hp / s.boss.max) * 100}%`; }
   slotBtns.forEach((b, i) => b.classList.toggle('empty', i < 4 ? !s.gun.slots[i] : !s.gun.grip));
   if (s.ammo) {
     const a = s.ammo, f = (v: number | null) => (v === null ? '-' : String(v));
@@ -180,7 +194,7 @@ function hudUpdate(s: SnapMsg) {
   const lg = s.log.join('\n');
   if (lg !== lastLog) { lastLog = lg; logEl.replaceChildren(...s.log.map(t => { const d = document.createElement('div'); d.textContent = t; return d; })); }
   centerEl.className = s.won ? 'good' : s.dead ? 'bad' : paused ? '' : '';
-  centerEl.textContent = s.won ? `롤백 완료. 주말을 지켰어요!\n점수 ${s.score}\n${resultText}`
+  centerEl.textContent = s.won ? `롤백 완료. 주말을 지켰어요!\n기록 ${fmt(s.record)} (재시도 ${s.deaths}번 × 10초 포함)\n${resultText}`
     : s.dead ? 'Segmentation fault (core dumped)' : paused ? '일시정지\n아무 키나 누르면 이어서 해요' : '';
   slowEl.classList.toggle('on', s.slowmo);
 }
@@ -204,7 +218,13 @@ function tickOnce() {
   frameFlashes.push(...s.flashes); frameImpacts.push(...s.impacts);
   // 방이 바뀌면 이전 방 위치에서 이어 그리지 않는다
   const newRoom = !room || room.room !== s.room;
-  if (newRoom) { room = roomMsg(s); scene.setRoom(room); rig.reset(); }
+  if (newRoom) {
+    room = roomMsg(s); scene.setRoom(room); rig.reset();
+    // 막의 첫 방: 제목 카드 (보스방이면 보스 이름)
+    const card = room.intro ?? (room.boss ? `${room.name}\n보스가 기다리고 있다` : null);
+    if (card) { actCard.textContent = card; actCard.classList.remove('hidden'); actCard.style.animation = 'none'; void actCard.offsetWidth; actCard.style.animation = ''; }
+    else actCard.classList.add('hidden');
+  }
   prev = newRoom ? null : snap; snap = snapshot(s);
 }
 

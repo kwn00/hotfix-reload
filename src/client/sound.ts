@@ -35,5 +35,16 @@ export function sfx(ev: string) {
     case 'takedown': noise(0.08, 0.12); tone(160, 0.1, 'square', 0.06); break;
     case 'trigger': tone(1500, 0.015, 'square', 0.03); break;
     case 'door': tone(523, 0.08, 'triangle'); setTimeout(() => tone(784, 0.1, 'triangle'), 80); break;
+    case 'ricochet': tone(1800, 0.05, 'triangle', 0.05, 0.6); break;
+    case 'glass': noise(0.18, 0.1); tone(2200, 0.08, 'triangle', 0.04, 0.5); break;
+    case 'heal': tone(660, 0.08, 'triangle'); setTimeout(() => tone(990, 0.1, 'triangle'), 70); break;
+    case 'switch': tone(300, 0.03, 'square', 0.05); break;
+    case 'siren': for (let i = 0; i < 4; i++) setTimeout(() => tone(i % 2 ? 620 : 880, 0.25, 'sawtooth', 0.05), i * 280); break;
+    case 'siren-off': tone(400, 0.2, 'sawtooth', 0.05, 0.3); break;
+    case 'reinforce': tone(180, 0.4, 'sawtooth', 0.06, 0.6); break;
+    case 'locked': tone(160, 0.12, 'square', 0.05); break;
+    case 'warp': tone(1200, 0.3, 'sine', 0.05, 0.2); break;
+    case 'summon': tone(250, 0.2, 'sawtooth', 0.04, 1.6); break;
+    case 'boss-down': noise(0.5, 0.15); tone(110, 0.8, 'sawtooth', 0.08, 0.3); setTimeout(() => tone(660, 0.3, 'triangle', 0.06), 500); break;
   }
 }
