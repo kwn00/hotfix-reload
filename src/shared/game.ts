@@ -282,8 +282,11 @@ export function step(s: State, inp: Input, dt: number): void {
     movePlayer(s.map, p, inp, pdt);
 
     if (inp.act) ev(s, ACTIONS[inp.act](s.gun));
-    // 빠진 탄창은 발밑에 떨어진다 (남은 탄 그대로. 다시 주울 수 있다)
-    if (s.gun.dropped !== null) { s.mags.push({ id: s.nextId++, x: p.x + p.face * 6, y: p.y, rounds: s.gun.dropped }); s.gun.dropped = null; }
+    // 빠진 탄창은 발밑(공중이면 아래 바닥)에 떨어진다 (남은 탄 그대로. 다시 주울 수 있다)
+    if (s.gun.dropped !== null) {
+      const x = p.x + p.face * 6;
+      s.mags.push({ id: s.nextId++, x, y: groundBelow(s, x, p.y), rounds: s.gun.dropped }); s.gun.dropped = null;
+    }
     if (inp.fire) shoot(s);
     if (inp.melee && s.gun.busy <= 0) tryMelee(s);
 
@@ -454,24 +457,41 @@ function bulletHits(e: Enemy, b: Bullet): 'hit' | 'block' | 'pass' {
 }
 
 /** 경보기: 적이 나를 보면 2.5초 뒤 지원 병력이 나온다 (한 번). 그 전에 부수면 막는다 */
+/**
+ * 경보기: 적에게 들킨 채로(적이 나를 알아챈 뒤) 경보기 가까이에서 경보기와 마주 보면 울리기 시작한다.
+ * SIREN.time 초 안에 쏘지 못하면 그 경보기에 딸린 R 자리(가장 가까운 경보기의 것)마다 지원 병력이 한 번 나온다.
+ * 울리기 시작한 자리에서는 경보기가 보이므로 바로 쏠 수 있다.
+ */
+export const SIREN = { time: 3, range: 320 };
 function sirenTick(s: State, dt: number) {
-  for (const a of s.sirens) {
-    if (!a.alive || a.fired) continue;
-    if (a.t < 0 && s.alarm === 'alarmed') { a.t = 2.5; s.events.push('siren'); say(s, '경보가 울려요! 2.5초 안에 경보기를 쏘세요'); }
-    if (a.t >= 0) {
-      a.t -= dt;
-      if (a.t <= 0) {
-        a.fired = true; s.events.push('reinforce'); say(s, '지원 병력이 몰려와요!');
-        const act = ROOMS[s.room].act;
-        s.map.spawns.forEach((r, i) => {
-          const kind: EnemyKind = act === 1 ? 'bug' : act === 2 ? (i % 2 ? 'bug' : 'npe') : (i % 2 ? 'npe' : 'conflict');
-          s.enemies.push(makeEnemy(s, kind, r.x, r.y, { alert: 0.3, heard: 6, dir: r.x > s.p.x ? -1 : 1 }));
-        });
-      }
+  const spotted = s.dead <= 0 && s.enemies.some(e => e.sees && e.alert <= 0);
+  const c = pChest(s.p);
+  s.sirens.forEach((a, ai) => {
+    if (!a.alive || a.fired) return;
+    if (a.t < 0 && spotted && dhypot(c.x - a.x, c.y - a.y) < SIREN.range && clear(s.map, a.x, a.y, c.x, c.y)) {
+      a.t = SIREN.time; s.events.push('siren'); say(s, `경보가 울려요! ${SIREN.time}초 안에 경보기를 쏘세요`);
     }
-  }
+    if (a.t < 0) return;
+    a.t -= dt;
+    if (a.t > 0) return;
+    a.fired = true;
+    const act = ROOMS[s.room].act;
+    let n = 0;
+    s.map.spawns.forEach((r, i) => {
+      if (sirenOf(s, r) !== ai) return;
+      const kind: EnemyKind = act === 1 ? 'bug' : act === 2 ? (i % 2 ? 'bug' : 'npe') : (i % 2 ? 'npe' : 'conflict');
+      s.enemies.push(makeEnemy(s, kind, r.x, r.y, { alert: 0.3, heard: 6, dir: r.x > s.p.x ? -1 : 1 }));
+      n++;
+    });
+    if (n) { s.events.push('reinforce'); say(s, '지원 병력이 몰려와요!'); }
+  });
 }
-
+/** R 자리가 딸린 경보기 (가장 가까운 것. 같으면 앞의 것) */
+export function sirenOf(s: Pick<State, 'sirens'>, r: { x: number; y: number }) {
+  let best = -1, bd = Infinity;
+  s.sirens.forEach((a, i) => { const d = Math.abs(a.x - r.x) + Math.abs(a.y - r.y); if (d < bd) { bd = d; best = i; } });
+  return best;
+}
 function enemyThink(s: State, e: Enemy, dt: number) {
   const d = ENEMY[e.kind], p = s.p;
   e.cd = Math.max(0, e.cd - dt);

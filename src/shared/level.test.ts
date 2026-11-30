@@ -24,3 +24,19 @@ test('검사 도구는 넘을 수 없는 벽 · 공중의 적 · 탄 부족을 �
   const many = wall(0).map((r, y) => (y === 10 ? r.slice(0, 5) + 't'.repeat(20) + r.slice(25) : r));
   assert.ok(checkAll([{ name: '적 많음', act: 1, rows: many }]).some(i => i.problem.includes('탄이 모자랄')));
 });
+
+test('검사 도구는 빠지면 못 나오는 구덩이(막다른 곳)를 잡아낸다', () => {
+  // 위층 바닥(8줄)에 두 칸 구멍. 구멍 아래 아래층은 천장(위층 바닥)이 막고 있어 다시 올라올 수 없다
+  const pit = (hole: boolean) => Array.from({ length: 12 }, (_, y) => {
+    if (y === 0 || y === 11) return '#'.repeat(34);
+    if (y === 8) return '#'.repeat(14) + (hole ? '  ' : '##') + '#'.repeat(18);
+    let r = '#' + ' '.repeat(32) + '#';
+    if (y === 7) r = '# P' + ' '.repeat(30) + 'D';
+    if (y === 6) r = '#' + ' '.repeat(32) + 'D';
+    return r;
+  });
+  assert.equal(checkAll([{ name: '구멍 없음', act: 1, rows: pit(false) }]).length, 0);
+  const issues = checkAll([{ name: '구덩이', act: 1, rows: pit(true) }]);
+  assert.ok(!issues.some(i => i.problem.includes('시작 자리에서 문까지')), '구멍은 뛰어넘을 수 있다');
+  assert.ok(issues.some(i => i.problem.includes('다시 갈 수 없는')), JSON.stringify(issues));
+});

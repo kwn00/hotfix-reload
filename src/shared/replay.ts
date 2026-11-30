@@ -3,7 +3,8 @@
 import { ACTION_LIST, score, recordTime, type Action } from './game.ts';
 import { Runner, canonInput, NO_INPUT, type TickInput } from './runner.ts';
 
-export const REPLAY_VERSION = 1;
+/** 입력이 결과에 주는 영향이 바뀌면 올린다 (2: 0.5 — 스위치 · 잠긴 문 · 경보기 · 방 15개) */
+export const REPLAY_VERSION = 2;
 /** 한 판의 최대 길이 (2시간). 이보다 긴 기록은 받지 않는다 */
 export const MAX_TICKS = 30 * 60 * 120;
 export const MAX_ENTRIES = MAX_TICKS;
@@ -57,7 +58,7 @@ export class Recorder {
 export function checkLog(x: unknown): string | null {
   if (typeof x !== 'object' || x === null) return '기록이 없어요';
   const l = x as Partial<ReplayLog>;
-  if (l.v !== REPLAY_VERSION) return '기록 형식이 달라요';
+  if (l.v !== REPLAY_VERSION) return '게임이 업데이트됐어요. 새로고침한 뒤 다시 해 주세요';
   if (!Number.isInteger(l.ticks) || l.ticks! < 1 || l.ticks! > MAX_TICKS) return '판 길이가 이상해요';
   if (!Array.isArray(l.e) || l.e.length < 1 || l.e.length > MAX_ENTRIES) return '기록이 이상해요';
   let sum = 0;

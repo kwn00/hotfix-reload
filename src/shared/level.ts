@@ -16,14 +16,18 @@
 //   M  바닥에 떨어진 탄창 (몇 발인지는 시드로 정해진다)
 //   C  커피 (지나가면 체력 +1, 체력이 가득이면 그대로 남는다)
 //   X  전등 스위치 (E. 어두운 방의 불을 켜고 끈다)
-//   A  경보기 (벽에 붙음. 적이 나를 보면 2.5초 뒤 지원 병력이 R 자리에 나온다. 쏘면 부서진다)
-//   R  지원 병력이 나오는 자리 (땅 위)
+//   A  경보기 (벽 앞. 적에게 들킨 채로 가까이 가면 울리고, 3초 안에 쏘지 못하면 지원 병력이 나온다. 쏘면 부서진다)
+//   R  지원 병력이 나오는 자리 (땅 위. 가장 가까운 경보기가 울렸을 때 한 번)
 //   L  형광등 (그림만)   S  서버랙 (그림만)   W  창문 (그림만)
 // 그림만인 것과 적 · 물건 · 시작 자리는 바닥(빈칸)으로 친다.
 
 export type BossKind = 'merge' | 'monolith' | 'monday';
+/** 배경: 사무실(뒷벽 · 창문) · 서버실(어두운 벽) · 옥상(밤하늘과 도시) */
+export type Theme = 'office' | 'server' | 'roof';
 export interface RoomDef {
   name: string;
+  /** 배경 (없으면 사무실) */
+  theme?: Theme;
   /** 막 (1: 금요일 밤, 2: 새벽 장애, 3: 월요일 아침 직전) */
   act: 1 | 2 | 3;
   /** 막의 첫 방에서 보여 줄 한 줄 (막 제목 카드) */
@@ -107,7 +111,7 @@ export const ROOMS: readonly RoomDef[] = [
       '#                                                #',
       '#                                                #',
       '#               b                     M          #',
-      '#           #########  #######  #########        #',
+      '#           #########  ######   #########        #',
       '#           G       G           G       G        #',
       '#         = G       G         = G       G        D',
       '# P  =   b= GM == m G =   l   = G  = n  G  =  t  D',
@@ -138,6 +142,7 @@ export const ROOMS: readonly RoomDef[] = [
   // 어두운 방 + 전등 스위치(시작 자리 옆) · 핫픽스 드론 첫 등장
   {
     name: '3F · 서버실 입구',
+    theme: 'server',
     act: 2,
     intro: '2막 · 새벽 3:12 — 장애 등급이 올라간다. 서버실로',
     dark: true,
@@ -159,6 +164,7 @@ export const ROOMS: readonly RoomDef[] = [
   // QA 봇(저격) 첫 등장. 서버랙(2칸) 뒤에 숨어 조준선을 피한다. 문 위 저격 자리
   {
     name: '3F · 서버실',
+    theme: 'server',
     act: 2,
     rows: [
       '####################################################',
@@ -217,6 +223,7 @@ export const ROOMS: readonly RoomDef[] = [
   // 보스: 모놀리스. 서서 숨는 랙(2칸) · 숙여 숨는 책상이 번갈아 있고, 발판 둘
   {
     name: '5F · 데이터센터 코어',
+    theme: 'server',
     act: 2,
     boss: 'monolith',
     rows: [
@@ -269,7 +276,7 @@ export const ROOMS: readonly RoomDef[] = [
       '#             b               M n              #',
       '#         ########          #########          #',
       '#                 d                  d         #',
-      '#       #                  #                   #',
+      '#       #                                      #',
       '# P  M  #           t      #              b    #',
       '################################################',
     ],
@@ -315,6 +322,7 @@ export const ROOMS: readonly RoomDef[] = [
   // 보스: 월요일 아침 (순간이동 자리 넷). 문 = 롤백 터미널
   {
     name: 'RF · 옥상',
+    theme: 'roof',
     act: 3,
     boss: 'monday',
     rows: [

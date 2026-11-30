@@ -50,7 +50,8 @@ button:disabled { opacity: .6; }
 #slots button { position: absolute; bottom: 2px; background: none; border: none; border-bottom: 2px solid #6c7086; border-radius: 0; color: #bac2de; font-size: 14px; padding: 0 10px; pointer-events: auto; transform: translateX(-50%); }
 #slots button.empty { color: #585b70; border-color: #45475a; }
 /* 게임 중 키 설명 */
-#guide { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); width: min(620px, calc(100vw - 470px)); min-width: 280px;
+#topmid { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); width: max-content; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+#guide { width: min(620px, calc(100vw - 470px)); min-width: 280px;
   background: rgba(17,17,27,.45); border: 1px solid rgba(108,112,134,.35); border-radius: 8px; padding: 6px 10px 4px; text-align: center; opacity: .85; }
 #guide-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px 10px; font-size: 11px; color: #bac2de; }
 .gk { white-space: nowrap; }
@@ -85,7 +86,7 @@ body.playing #crosshair { display: block; }
 
 /* 기록 시간 · 보스 체력 · 막 제목 */
 .timer { font-size: 16px; color: #f9e2af; font-variant-numeric: tabular-nums; margin-top: 2px; }
-#bossbar { position: absolute; left: 50%; transform: translateX(-50%); top: 112px; width: min(420px, 50vw); text-align: center; }
+#bossbar { width: min(420px, 50vw); text-align: center; }
 #bossname { color: #f38ba8; font-weight: bold; font-size: 14px; letter-spacing: 1px; }
 .bbar { height: 8px; background: rgba(49,50,68,.85); border: 1px solid #f38ba8; border-radius: 3px; overflow: hidden; margin-top: 3px; }
 #bosshp { height: 100%; background: linear-gradient(90deg, #e64553, #f38ba8); width: 100%; transition: width .2s; }

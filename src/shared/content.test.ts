@@ -115,23 +115,76 @@ test('전등 스위치: E 로 불을 켜고 끈다', () => {
   assert.equal(s.lights, false);
 });
 
-test('경보기: 적이 나를 보면 2.5초 뒤 지원 병력이 나오고, 그 전에 쏘면 막는다', () => {
-  const def = room(set => { set(20, 8, 'A'); set(28, 10, 'R'); set(30, 10, 'R'); });
+const sirensOf = (s: State) => s.map.alarms.map((a, i) => ({ id: 600 + i, x: a.x, y: a.y, alive: true, t: -1, fired: false }));
+const aimAt = (s: State, a: { x: number; y: number }) => { const g = { x: s.p.x, y: s.p.y - 36 }; return Math.atan2(a.y - g.y, a.x - g.x); };
+
+test('경보기: 들킨 채로 가까이 있으면 울리고, 3초 뒤 지원 병력이 나온다. 그 전에 쏘면 막는다', () => {
+  const def = room(set => { set(9, 8, 'A'); set(20, 10, 'R'); set(24, 10, 'R'); });
   for (const shootIt of [false, true]) {
     const s = game(def);
-    s.sirens = s.map.alarms.map((a, i) => ({ id: 600 + i, x: a.x, y: a.y, alive: true, t: -1, fired: false }));
+    s.sirens = sirensOf(s);
     s.enemies = [makeEnemy(s, 'bug', 14 * TILE, ground(s), { alert: 0, cd: 99 })];
     s.p.invuln = 999;
     run(s, {}, 3);
-    assert.ok(s.sirens[0].t > 0, '울리기 시작');
+    assert.equal(s.sirens[0].t, -1, '처음 본 순간(알아채기 전)에는 아직 울리지 않음');
+    run(s, {}, 12);
+    assert.ok(s.sirens[0].t > 2.5, '알아챈 뒤 울리기 시작');
     if (shootIt) {
-      const a = s.sirens[0], g = { x: s.p.x, y: s.p.y - 36 };
-      run(s, { aim: Math.atan2(a.y - g.y, a.x - g.x), fire: true }); run(s, {}, 10);
-      assert.equal(a.alive, false, '경보기가 부서짐');
+      run(s, { aim: aimAt(s, s.sirens[0]), fire: true }); run(s, {}, 10);
+      assert.equal(s.sirens[0].alive, false, '울리기 시작한 자리에서 바로 쏘면 부서짐');
     }
-    run(s, {}, 90);
+    run(s, {}, 100);
     assert.equal(s.enemies.length, shootIt ? 1 : 3, shootIt ? '지원 병력 없음' : '지원 병력 둘');
   }
+});
+
+test('경보기: 멀리 있는 경보기는 들켜도 울리지 않는다', () => {
+  const s = game(room(set => { set(28, 8, 'A'); set(30, 10, 'R'); }));
+  s.sirens = sirensOf(s);
+  s.enemies = [makeEnemy(s, 'bug', 12 * TILE, ground(s), { alert: 0, cd: 99 })];
+  s.p.invuln = 999;
+  run(s, {}, 120);
+  assert.ok(s.enemies[0].sees, '적은 나를 본다');
+  assert.equal(s.sirens[0].t, -1);
+  assert.equal(s.enemies.length, 1);
+});
+
+test('경보기 두 개: 지원 병력은 R 자리마다 한 번, 가장 가까운 경보기가 부른다', () => {
+  const def = room(set => { set(6, 8, 'A'); set(10, 10, 'R'); set(12, 10, 'R'); set(26, 8, 'A'); set(30, 10, 'R'); });
+  // 둘 다 울리게 두면 R 자리 셋에 하나씩 (겹치지 않는다)
+  const s = game(def);
+  s.sirens = sirensOf(s);
+  s.enemies = [makeEnemy(s, 'bug', 16 * TILE, ground(s), { alert: 0, cd: 99 })];
+  s.p.invuln = 999;
+  run(s, {}, 15);
+  assert.ok(s.sirens[0].t > 0 && s.sirens[1].t < 0, '가까운 경보기만 울림');
+  s.p.x = 22 * TILE; run(s, {}, 2);
+  assert.ok(s.sirens[1].t > 0, '다가가면 다른 경보기도 울림');
+  run(s, {}, 100);
+  assert.deepEqual(s.enemies.slice(1).map(e => Math.floor(e.x / TILE)).sort((x, y) => x - y), [10, 12, 30]);
+  // 가까운 것 하나를 쏘면 그 경보기의 R 자리에서는 나오지 않는다
+  const t = game(def);
+  t.sirens = sirensOf(t);
+  t.enemies = [makeEnemy(t, 'bug', 16 * TILE, ground(t), { alert: 0, cd: 99 })];
+  t.p.invuln = 999;
+  run(t, {}, 15);
+  run(t, { aim: aimAt(t, t.sirens[0]), fire: true }); run(t, {}, 10);
+  assert.equal(t.sirens[0].alive, false);
+  t.p.x = 22 * TILE; run(t, {}, 100);
+  assert.deepEqual(t.enemies.slice(1).map(e => Math.floor(e.x / TILE)), [30]);
+});
+
+test('점프 중에 뺀 탄창도 아래 바닥에 떨어져서, 내려와 E 로 줍는다', () => {
+  const s = game(room());
+  run(s, { jump: true }); run(s, {}, 6);
+  assert.ok(s.p.y < ground(s) - 60, '공중');
+  run(s, { act: 'eject' });
+  assert.equal(s.mags.length, 1);
+  assert.equal(s.mags[0].y, ground(s), '바닥에 떨어짐');
+  run(s, {}, 40);
+  assert.equal(s.p.onGround, true);
+  run(s, { interact: true });
+  assert.equal(s.mags.length, 0, '주움');
 });
 
 test('보스방 문은 보스를 쓰러뜨려야 열린다', () => {

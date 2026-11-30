@@ -3,7 +3,7 @@
 // - 벽 · 책상 너머의 적 · 탄 · 탄창도 담되, 주인공 시야선 밖이면 seen=false 로 표시한다 (화면은 살짝 흐리게 그린다)
 // 판정과 점수 검증은 서버가 입력 기록을 다시 돌려서 한다 (replay.ts).
 import { State, Alarm, EnemyKind, CHECK_TIME, ENEMY, visible, clear, pEye, score, recordTime, bossOf } from './game.ts';
-import { ROOMS, type BossKind } from './level.ts';
+import { ROOMS, type BossKind, type Theme } from './level.ts';
 import { GunEvent } from './gun.ts';
 
 export interface RoomMsg {
@@ -12,6 +12,8 @@ export interface RoomMsg {
   decor: { kind: 'lamp' | 'rack' | 'window'; x: number; y: number }[];
   /** 막 (1~3) · 막의 첫 방이면 제목 카드 문구 · 어두운 방인가 · 보스 */
   act: number; intro: string | null; dark: boolean; boss: BossKind | null;
+  /** 배경 */
+  theme: Theme;
   /** 전등 스위치 자리 (벽에 붙은 판) */
   switches: { x: number; y: number }[];
 }
@@ -53,7 +55,7 @@ export function roomMsg(s: State): RoomMsg {
   let tiles = ''; for (let i = 0; i < s.map.w * s.map.h; i++) tiles += s.map.tiles[i];
   const def = ROOMS[s.room];
   return { t: 'room', room: s.room, rooms: ROOMS.length, name: def.name, w: s.map.w, h: s.map.h, tiles, decor: s.map.decor,
-    act: def.act, intro: def.intro ?? null, dark: !!def.dark, boss: def.boss ?? null, switches: s.map.switches };
+    act: def.act, intro: def.intro ?? null, dark: !!def.dark, boss: def.boss ?? null, theme: def.theme ?? 'office', switches: s.map.switches };
 }
 
 const r1 = (v: number) => Math.round(v * 10) / 10;

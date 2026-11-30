@@ -12,6 +12,7 @@ import { Scene3D } from './scene.ts';
 import { GunRig } from './rig.ts';
 import { Guide } from './guide.ts';
 import { keyName, PREVENT } from './keys.ts';
+import { fmtRecord } from './format.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 const cv = $('c') as HTMLCanvasElement;
@@ -173,8 +174,7 @@ function currentAim(): number {
 const upEl = $('uptime'), focusEl = $('focus'), alarmEl = $('alarm'), roomEl = $('roomname'), statsEl = $('stats'), checkEl = $('check');
 const logEl = $('log'), centerEl = $('center'), slowEl = $('slowfx');
 const timerEl = $('timer'), bossBar = $('bossbar'), bossName = $('bossname'), bossHp = $('bosshp'), actCard = $('actcard');
-/** 기록 시간 표시: 분:초.십분의일초 */
-const fmt = (ms: number) => { const t = Math.max(0, ms) / 1000, m = Math.floor(t / 60); return `${m}:${(t - m * 60).toFixed(1).padStart(4, '0')}`; };
+const fmt = fmtRecord;
 const ALARM = { calm: '정상', alert: '경고', alarmed: '장애' } as const;
 let lastLog = '';
 function hudUpdate(s: SnapMsg) {
