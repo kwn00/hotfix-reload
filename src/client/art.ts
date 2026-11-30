@@ -117,42 +117,143 @@ export const DEBT = [
 export const ENEMY_GUN = ['kkkkkk', 'kmmmmk', 'kkkdkk', '...kk.'];
 
 // ---- 0.5 새 적 · 보스 · 물건 (모두 왼쪽을 본다. 화면이 방향에 맞춰 뒤집는다) ----
-/** 레거시 코드: 낡은 회색 갑옷 같은 몸, 앞(왼쪽)에 두꺼운 방패. 판정 26×56 */
+/** 레거시 코드: 낡은 회색 투구 + 갑옷, 호박색으로 빛나는 눈구멍. 앞(왼쪽)에 플로피 디스크 모양의 두꺼운 방패. 판정 26×56 */
 export const LEGACY = [
-  '....kkkkkk....', '...knnnnnnk...', '..knkknnkknk..', '..knnnnnnnnk..', '.kkkmmmmmmk...', 'kllkmmmmmmmk..',
-  'kllkmdmmdmmk..', 'kllkmmmmmmmk..', 'kllkmdmmdmmk..', 'kllkmmmmmmmk..', 'kllkmmmmmmk...', '.kkkmmmmmmk...', '...kmmk.kmmk..', '...kkkk.kkkk..',
+  '.....kkkkkk..',
+  '....kllllnnk.',
+  '....knnnnnnmk',
+  '....kYyyykknk',
+  'kkkkkkkmnnnmk',
+  'kBbbbBkllllmk',
+  'kBlllBknnnnmk',
+  'kBldlBkkkkkmk',
+  'kBlllBknnnnmk',
+  'kBBBBBknknnmk',
+  'kBwwwBkmmmmmk',
+  'kBwnwBkmYmmk.',
+  'kBwwwBknnnmk.',
+  'kkkkkkkknnmk.',
+  '..kmmk..kmmk.',
+  '.kkkkk.kkkkk.',
 ];
-/** QA 봇: 삼각대 위의 카메라 머리, 체크 표시. 판정 20×52 */
+/** QA 봇: 삼각대 위의 카메라 머리 (앞쪽 렌즈 + 빨간 녹화 불빛), 몸 화면에 초록 체크 표시. 판정 20×52 */
 export const QA = [
-  '...kkkkkk....', '..kccccccck..', '..kckkkkcck..', '..kcwwwkcck..', '..kccccccck..', '...kkkkkkk...', '....kgggk....',
-  '...kgkggk....', '....kgggk....', '.....kgk.....', '....k.k.k....', '...k..k..k...', '..k...k...k..',
+  '....kkkkkk.',
+  '.kkkwwwwllk',
+  'kbbklllllek',
+  'kbwklllllnk',
+  '.kkkkkkkkkk',
+  '.....knk...',
+  '...kkkkkkk.',
+  '...kddddgk.',
+  '...kdddgdk.',
+  '...kgdgddk.',
+  '...kdgdddk.',
+  '...kkkkkkk.',
+  '....knnnk..',
+  '...n..n..n.',
+  '..kk.kkk.kk',
 ];
-/** QA 봇의 긴 저격총 */
-export const QA_GUN = ['kkkkkkkkkk', 'kmmmmmmmmk', 'kkkdkkkkkk', '...kk.....'];
-/** 핫픽스 드론: 작은 몸 + 프로펠러 두 개. 판정 22×18 */
-export const DRONE = ['kkk....kkk', '.k..kk..k.', '..kkyykk..', '.kyyyyyyk.', '..kkkkkk..'];
-/** 보스 머지 지옥: 주황색 큰 덩어리, 몸에 <<< >>> 무늬, 눈 여러 개. 판정 48×66 */
+/** QA 봇의 긴 저격총 (개머리판이 왼쪽, 총구가 오른쪽. 위에 조준경) */
+export const QA_GUN = [
+  '....kkkkkk....',
+  'kkkkkmmmmckkkk',
+  'knnmmmmmmmmmmk',
+  'kkkkkkdkkkkkkk',
+];
+/** 핫픽스 드론: 노란 몸 + 프로펠러 두 개, 앞쪽 빨간 눈, 아래에 경고 줄무늬. 판정 22×18 */
+export const DRONE = [
+  'lllll..lllll',
+  '..kkkkkkkk..',
+  '.kyyyyyyyyk.',
+  'keeyyyyyyyYk',
+  'kkkYkYkYkYYk',
+  '.kkkkkkkkkk.',
+];
+/** 보스 머지 지옥: 두 갈래가 하나로 합쳐진 주황 덩어리 (위에 혹 둘), 눈 여러 개, 몸에 <<<<<<< ======= >>>>>>> 무늬. 판정 48×66 */
 export const MERGE = [
-  '.....kkkkkk.....', '...kkooooookk...', '..kooooooooook..', '.kookkookkookok.', '.kooooooooooook.', 'kooOOOOOOOOOOook',
-  'koOwOOOwOOwOOOok', 'koOOwOwOOwOwOOok', 'koOOOwOOOOwOOOok', 'koOOwOwOOwOwOOok', 'koOwOOOwOOwOOOok', 'koOOOOOOOOOOOOok',
-  '.kOOOOOOOOOOOOk.', '.kOOOOOOOOOOOOk.', '..kOOOk..kOOOk..', '..kkkkk..kkkkk..', '................',
+  '....kkk...kkk....',
+  '...kyook.kyook...',
+  '..kowwwokowwook..',
+  '.kookkwoookwoook.',
+  '.koowwwokwoookwk.',
+  'koooooooooooooook',
+  'kOOgOOgOOgOOgOOgk',
+  'kOgOOgOOgOOgOOgOk',
+  'kOOgOOgOOgOOgOOgk',
+  'kOwwwwwwwwwwwwwOk',
+  'kOOOOOOOOOOOOOOOk',
+  'kOwwwwwwwwwwwwwOk',
+  'kObOObOObOObOObOk',
+  'kOObOObOObOObOObk',
+  'kObOObOObOObOObOk',
+  'kOOOOkkOOOkkOOOOk',
+  '.kkkk..kkk..kkkk.',
 ];
-/** 보스 모놀리스: 거대한 서버랙에 얼굴. 판정 56×84 */
-export const MONOLITH = Array.from({ length: 21 }, (_, y) => {
-  if (y === 0 || y === 20) return 'kkkkkkkkkkkkkk';
-  if (y === 3) return 'kdddeedddeeddk';
-  if (y % 3 === 0) return 'kdmmmmmmmmmmdk';
-  return y % 3 === 1 ? 'kdmcmcmcmcmmdk' : 'kdmmmmmmmmmmdk';
-});
-/** 모놀리스의 통풍구 (열렸을 때만 빛난다) */
-export const MONOLITH_VENT = ['kkkkkkkk', 'kyYyYyYk', 'kYyYyYyk', 'kkkkkkkk'];
-/** 보스 월요일 아침: 검은 정장의 그림자, 빛나는 눈, 넥타이. 판정 34×70 */
+/** 보스 모놀리스: 거대한 서버랙. 위에 경고등, 화면에 화난 얼굴, 깜빡이는 불빛들.
+ * 닫힌 통풍구 자리: 가로 가운데 (격자 4~11칸), 격자 14~17줄 = 발에서 20~36px 위. MONOLITH_VENT 를 여기에 겹친다. 판정 56×84 */
+export const MONOLITH = [
+  '......keek......',
+  '..kkkkkkkkkkkk..',
+  '.knnnnnnnnnnnnk.',
+  'knmmmmmmmmmmmmdk',
+  'knkkkkkkkkkkkkdk',
+  'knkeexxxxxxeekdk',
+  'knkxeeexxeeexkdk',
+  'knkxxeexxeexxkdk',
+  'knkxxxxxxxxxxkdk',
+  'knkxxeeeeeexxkdk',
+  'knkxxexeexexxkdk',
+  'knkkkkkkkkkkkkdk',
+  'kndgdcdgddkkkkdk',
+  'knmmmmmmmmmmmmdk',
+  'knddkkkkkkkkdddk',
+  'kngdkmkmmkmkdddk',
+  'knddkmkmmkmkdedk',
+  'knddkkkkkkkkdddk',
+  'knmmmmmmmmmmmmdk',
+  'kndydedcddkkkkdk',
+  'knmmmmmmmmmmmmdk',
+  'kkkkkkkkkkkkkkkk',
+  '.kmmk......kmmk.',
+];
+/** 모놀리스의 통풍구 (열렸을 때만 겹쳐 그린다. 닫힌 자리와 같은 칸살이 노랗게 빛난다) */
+export const MONOLITH_VENT = [
+  'kkkkkkkk',
+  'kyYyyYyk',
+  'kyYyyYyk',
+  'kkkkkkkk',
+];
+/** 보스 월요일 아침: 검은 정장의 키 큰 그림자, 빨갛게 빛나는 눈, 빨간 넥타이, 앞손에 자명종. 판정 34×70 */
 export const MONDAY = [
-  '...kkkkk...', '..kxxxxxk..', '.kxxxxxxxk.', '.kxexxxexk.', '.kxxxxxxxk.', '..kxxxxxk..', '.kkkXXXkkk.', 'kxxxXeXxxxk',
-  'kxxxXeXxxxk', 'kxxxXeXxxxk', 'kxxxXXXxxxk', 'kxxxxxxxxxk', '.kxxxxxxxk.', '.kxxxxxxxk.', '.kxxk.kxxk.', '.kxxk.kxxk.', '.kxxk.kxxk.', '.kkkk.kkkk.',
+  '.....kkkkk.....',
+  '....kXXXXXk....',
+  '....kXxxxxk....',
+  '....keexexk....',
+  '....kxxxxxk....',
+  '.....kxxxk.....',
+  '..kkkkwewkkkk..',
+  '.kXXXxwewxXXXk.',
+  'kXXXXXxexXXXXXk',
+  'kXXkXXXeXXXkXXk',
+  'YXXkYXEeEXXkXXk',
+  'kyyykXXEXXXkXXk',
+  'ywkwYXXXXXXkxxk',
+  'ywkkYXXXXXXkkk.',
+  'kYYYkXXkXXXk...',
+  '...kXXk.kXXk...',
+  '...kXXk.kXXk...',
+  '..kkkkk.kkkkk..',
 ];
-/** 커피 (작은 컵) */
-export const COFFEE = ['.w.w.', 'kkkkk', 'kttTk', 'kttTk', '.kkk.'];
+/** 커피: 김이 나는 작은 머그잔 */
+export const COFFEE = [
+  '.l.l...',
+  'khhhk..',
+  'kwwwkk.',
+  'kwOwk.k',
+  'kwwwkk.',
+  '.kkk...',
+];
 
 export const SPRITES = { DEV_STAND, DEV_WALK, DEV_CROUCH, ARM, BUG, NPE, CONFLICT, DEBT, ENEMY_GUN, LEGACY, QA, QA_GUN, DRONE, MERGE, MONOLITH, MONOLITH_VENT, MONDAY, COFFEE };
 
