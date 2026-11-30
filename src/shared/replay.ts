@@ -1,6 +1,6 @@
 // 입력 기록: 화면이 틱마다의 입력을 적고, 판이 끝나면 서버로 보낸다. 서버는 같은 시드로 처음부터 다시 돌려 점수를 계산한다.
 // 크기를 줄이려고 "바뀐 틱"만 적는다: [이전 기록 이후 지난 틱 수, 좌우, 각도, 키 묶음, 장전 동작 번호]
-import { ACTION_LIST, score, type Action } from './game.ts';
+import { ACTION_LIST, score, recordTime, type Action } from './game.ts';
 import { Runner, canonInput, NO_INPUT, type TickInput } from './runner.ts';
 
 export const REPLAY_VERSION = 1;
@@ -76,7 +76,8 @@ export function checkLog(x: unknown): string | null {
   return null;
 }
 
-export interface RunResult { won: boolean; room: number; kills: number; deaths: number; time: number; score: number; ticks: number }
+/** record: 기록 시간 (걸린 시간 + 재시도 × 10초, 밀리초. 순위 기준) */
+export interface RunResult { won: boolean; room: number; kills: number; deaths: number; time: number; score: number; ticks: number; record: number }
 
 /**
  * 서버 쪽: 시드와 기록으로 처음부터 다시 돌린다 (checkLog 를 통과한 기록만).
@@ -110,7 +111,7 @@ export class ReplayCursor {
   }
   result(): RunResult {
     const s = this.r.state;
-    return { won: s.won, room: s.room, kills: s.kills, deaths: s.deaths, time: Math.floor(s.time), score: score(s), ticks: this.r.ticks };
+    return { won: s.won, room: s.room, kills: s.kills, deaths: s.deaths, time: Math.floor(s.time), score: score(s), ticks: this.r.ticks, record: recordTime(s) };
   }
 }
 

@@ -33,7 +33,7 @@ test('레거시 코드: 마주 보고 쏜 탄은 튕기고, 뒤에서 쏘면 맞
   assert.ok(s.events.length >= 0);
   e.dir = 1; e.turnT = 0; // 등을 보이게
   run(s, {}, 10); run(s, { aim: 0, fire: true }); run(s, {}, 10);
-  assert.ok(e.hp < 3 || e.dir === -1, '뒤에서 쏘면 맞음 (돌아서기 전에)');
+  assert.ok(e.hp < 3 || (e.dir as number) === -1, '뒤에서 쏘면 맞음 (돌아서기 전에)');
 });
 
 test('레거시 코드: 뒤로 돌아가면 돌아서는 1초 동안 쏘지 못한다', () => {

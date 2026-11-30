@@ -67,3 +67,10 @@ test('DB 에 닿지 못해도 점수는 검증하고, 저장하지 못했다고 
   const r = await finishRun(down, a.token, play(a.seed, 60).log, t0 + 5_000);
   assert.ok(r.ok && r.saved === false);
 });
+
+test('판을 시작한 뒤 게임 버전이 바뀌었으면 검증하지 않는다 (규칙이 달라 다시 돌릴 수 없음)', async () => {
+  const t0 = 9_200_000;
+  const a = issueRun(t0, '0.0.1');
+  const r = await finishRun(new MemoryStore(), a.token, play(a.seed, 60).log, t0 + 5_000);
+  assert.ok(!r.ok && r.error.includes('업데이트'));
+});

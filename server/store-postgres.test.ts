@@ -16,9 +16,9 @@ test('PostgreSQL: 판 번호는 한 번만 찜하고, 결과와 압축한 기록
     assert.equal(await st.claim(run), true);
     assert.equal(await st.claim(run), false, '같은 판 번호는 두 번 찜할 수 없다');
     const log = { v: 1, ticks: 10, e: [[1, 0, 0, 0, 0]] as [number, number, number, number, number][] };
-    await st.complete('r1', { won: false, room: 1, kills: 3, deaths: 2, time: 40, score: 1100, ticks: 10 }, log);
+    await st.complete('r1', { won: false, room: 1, kills: 3, deaths: 2, time: 40, score: 1100, ticks: 10, record: 60_000 }, log);
     const row = (await raw.query('SELECT * FROM runs WHERE rid = $1', ['r1'])).rows[0];
-    assert.equal(row.score, 1100); assert.equal(row.kills, 3); assert.equal(row.seed, 42);
+    assert.equal(row.score, 1100); assert.equal(row.kills, 3); assert.equal(row.seed, 42); assert.equal(row.record_ms, 60_000);
     assert.deepEqual(JSON.parse(gunzipSync(row.log_gz).toString()), log);
     // 새 저장소(서버 재시작)도 같은 판 번호를 거절한다
     const st2 = new PostgresStore(URL!);
