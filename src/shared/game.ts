@@ -1,7 +1,7 @@
 // 사이드뷰 시뮬레이션. 서버만 이것을 돌린다 (화면은 결과만 받는다).
 // 좌표: x 오른쪽, y 아래. 사람의 (x, y) 는 발 가운데.
 import { Gun, GunEvent, newGun, cloneGun, tick as gunTick, fire, eject, insert, rack, grab, stow, pickupMag } from './gun.ts';
-import { ROOMS, TILE, parseRoom, Parsed, EnemyKind } from './level.ts';
+import { ROOMS, TILE, parseRoom, Parsed, EnemyKind, T_WALL, T_DESK, T_DOOR, T_GLASS } from './level.ts';
 // 브라우저에서 돈 판을 서버가 다시 돌려 똑같은 결과를 얻어야 하므로 Math.sin 등 대신 결정적 수학을 쓴다
 import { dsin, dcos, datan2, dhypot } from './dmath.ts';
 
@@ -18,12 +18,30 @@ export const CHECK_TIME = 0.6;
 export const RESPAWN_TIME = 1.4;
 export const PLAYER_BULLET = 2600, ENEMY_BULLET = 460;
 
-export interface EnemyDef { label: string; hp: number; speed: number; w: number; h: number; telegraph: number; cd: number; shots: number; burstGap: number; pellets: number; spread: number; range: number }
+export interface EnemyDef {
+  label: string; hp: number; speed: number; w: number; h: number; telegraph: number; cd: number; shots: number; burstGap: number; pellets: number; spread: number; range: number;
+  /** 앞쪽 방탄: 마주 보고 쏜 탄은 튕긴다 (뒤 · 위에서 쏘거나 근접 제압) */
+  armored?: boolean;
+  /** 돌아서는 데 걸리는 시간 (레거시 코드: 뒤로 돌아가면 한동안 쏘지 못한다) */
+  turnDelay?: number;
+  /** 날아다닌다 (중력 없음) */
+  flying?: boolean;
+  /** 보스: 근접 제압이 안 되고, 체력 막대가 보인다 */
+  boss?: boolean;
+  /** 이 적의 탄 속도 (없으면 ENEMY_BULLET) */
+  bulletSpeed?: number;
+}
 export const ENEMY: Record<EnemyKind, EnemyDef> = {
   bug:      { label: '버그',                  hp: 1, speed: 45, w: 20, h: 50, telegraph: 0.8, cd: 1.6, shots: 1, burstGap: 0,    pellets: 1, spread: 0.04, range: 560 },
   npe:      { label: 'NullPointerException', hp: 1, speed: 90, w: 18, h: 46, telegraph: 0.6, cd: 2.0, shots: 3, burstGap: 0.12, pellets: 1, spread: 0.08, range: 560 },
   conflict: { label: 'Merge Conflict',       hp: 2, speed: 35, w: 24, h: 54, telegraph: 0.9, cd: 2.2, shots: 1, burstGap: 0,    pellets: 5, spread: 0.3,  range: 340 },
   debt:     { label: '기술 부채',              hp: 3, speed: 22, w: 28, h: 58, telegraph: 1.0, cd: 1.4, shots: 1, burstGap: 0,    pellets: 1, spread: 0.05, range: 600 },
+  legacy:   { label: '레거시 코드',            hp: 3, speed: 28, w: 26, h: 56, telegraph: 0.9, cd: 1.8, shots: 1, burstGap: 0,    pellets: 1, spread: 0.05, range: 520, armored: true, turnDelay: 1.0 },
+  qa:       { label: 'QA 봇',                 hp: 1, speed: 0,  w: 20, h: 52, telegraph: 1.6, cd: 3.0, shots: 1, burstGap: 0,    pellets: 1, spread: 0,    range: 950, bulletSpeed: 820 },
+  drone:    { label: '핫픽스 드론',            hp: 1, speed: 80, w: 22, h: 18, telegraph: 0.7, cd: 2.2, shots: 2, burstGap: 0.15, pellets: 1, spread: 0.1,  range: 480, flying: true },
+  merge:    { label: '머지 지옥',              hp: 14, speed: 30, w: 48, h: 66, telegraph: 1.0, cd: 2.4, shots: 1, burstGap: 0,   pellets: 7, spread: 0.55, range: 460, boss: true },
+  monolith: { label: '모놀리스',               hp: 22, speed: 0, w: 56, h: 84, telegraph: 1.3, cd: 1.5, shots: 2, burstGap: 0.45, pellets: 6, spread: 0.9,  range: 900, boss: true },
+  monday:   { label: '월요일 아침',             hp: 18, speed: 0, w: 34, h: 70, telegraph: 0.7, cd: 1.6, shots: 3, burstGap: 0.12, pellets: 1, spread: 0.06, range: 800, boss: true },
 };
 
 export interface Enemy {
@@ -78,12 +96,17 @@ export function mulberry32(seed: number) {
 
 // ---------- 지형 ----------
 export const tileAt = (m: Parsed, tx: number, ty: number) => (tx < 0 || ty < 0 || tx >= m.w || ty >= m.h ? 1 : m.tiles[ty * m.w + tx]);
-export const solid = (m: Parsed, x: number, y: number) => { const t = tileAt(m, Math.floor(x / TILE), Math.floor(y / TILE)); return t === 1 || t === 2; };
+/** 몸이 지나갈 수 없는 타일 (벽 · 책상 · 유리) */
+const blocks = (t: number) => t === T_WALL || t === T_DESK || t === T_GLASS;
+/** 그 자리가 막혔는가 (몸 · 땅 · 탄) */
+export const solid = (m: Parsed, x: number, y: number) => blocks(tileAt(m, Math.floor(x / TILE), Math.floor(y / TILE)));
+/** 그 자리가 눈을 가리는가 (벽 · 책상. 유리는 너머가 보인다) */
+export const opaque = (m: Parsed, x: number, y: number) => { const t = tileAt(m, Math.floor(x / TILE), Math.floor(y / TILE)); return t === T_WALL || t === T_DESK; };
 
 function boxHits(m: Parsed, x: number, y: number, w: number, h: number) {
   const x0 = Math.floor((x - w / 2) / TILE), x1 = Math.floor((x + w / 2 - 0.01) / TILE);
   const y0 = Math.floor((y - h) / TILE), y1 = Math.floor((y - 0.01) / TILE);
-  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) { const t = tileAt(m, tx, ty); if (t === 1 || t === 2) return true; }
+  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) if (blocks(tileAt(m, tx, ty))) return true;
   return false;
 }
 
@@ -98,10 +121,10 @@ function physics(m: Parsed, o: { x: number; y: number; vy: number }, dx: number,
   o.y = Math.ceil((o.y + dy - h) / TILE) * TILE + h; o.vy = 0; return false;
 }
 
-/** 두 점 사이에 벽이나 책상이 없는가 */
+/** 두 점 사이에 눈을 가리는 것(벽 · 책상)이 없는가. 유리는 너머가 보인다 */
 export function clear(m: Parsed, x0: number, y0: number, x1: number, y1: number) {
   const d = dhypot(x1 - x0, y1 - y0), n = Math.ceil(d / 6);
-  for (let i = 1; i < n; i++) if (solid(m, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n)) return false;
+  for (let i = 1; i < n; i++) if (opaque(m, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n)) return false;
   return true;
 }
 
@@ -270,7 +293,7 @@ function touchingDoor(s: State) {
   const p = s.p, m = s.map;
   const tx0 = Math.floor((p.x - PLAYER.w / 2 - 4) / TILE), tx1 = Math.floor((p.x + PLAYER.w / 2 + 4) / TILE);
   const ty0 = Math.floor((p.y - pHeight(p)) / TILE), ty1 = Math.floor((p.y - 1) / TILE);
-  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) if (tileAt(m, tx, ty) === 3) return true;
+  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) if (tileAt(m, tx, ty) === T_DOOR) return true;
   return false;
 }
 
