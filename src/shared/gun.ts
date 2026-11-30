@@ -18,7 +18,9 @@ export interface Gun {
 export type GunEvent =
   | 'fire' | 'dry' | 'jam' | 'jammed' | 'eject' | 'insert' | 'no-mag' | 'rack' | 'rack-waste' | 'unjam'
   | 'grab' | 'stow' | 'hand-full' | 'empty-slot' | 'no-slot'
-  | 'busy' | 'pickup' | 'hit' | 'dead' | 'kill' | 'takedown' | 'enemy-fire' | 'door';
+  | 'busy' | 'pickup' | 'hit' | 'dead' | 'kill' | 'takedown' | 'enemy-fire' | 'door'
+  // 0.5: 방 장치 · 보스
+  | 'ricochet' | 'glass' | 'heal' | 'switch' | 'siren' | 'siren-off' | 'reinforce' | 'locked' | 'warp' | 'summon' | 'boss-down';
 
 export const TIME = { eject: 0.2, grab: 0.3, stow: 0.3, insert: 0.45, rack: 0.3, unjam: 0.45, fire: 0.14 };
 export const JAM_CHANCE = 0.04;

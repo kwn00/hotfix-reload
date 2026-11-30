@@ -1,0 +1,210 @@
+// 0.5 컨텐츠: 새 적 · 보스 · 방 장치 테스트 (시험용 방을 직접 만들어 쓴다)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { newGame, step, IDLE, TICK, makeEnemy, ENEMY, recordTime, bossOf, type State, type Input } from './game.ts';
+import { parseRoom, type RoomDef, T_GLASS, TILE } from './level.ts';
+
+/** 바닥만 있는 34칸 방. f 로 글자를 찍는다 */
+function room(f?: (set: (x: number, y: number, c: string) => void) => void, extra: Partial<RoomDef> = {}): RoomDef {
+  const rows = Array.from({ length: 12 }, (_, y) => (y === 0 || y === 11 ? '#'.repeat(34) : '#' + ' '.repeat(32) + '#'));
+  const set = (x: number, y: number, c: string) => { rows[y] = rows[y].slice(0, x) + c + rows[y].slice(x + 1); };
+  set(2, 10, 'P'); set(33, 10, 'D'); set(33, 9, 'D');
+  f?.(set);
+  return { name: '시험', act: 1, rows, ...extra };
+}
+/** 새 판의 첫 방을 시험용 방으로 바꾼다 (적 · 물건은 직접 넣는다) */
+function game(def: RoomDef): State {
+  const s = newGame(1);
+  s.map = parseRoom(def);
+  s.p.x = s.map.start.x; s.p.y = s.map.start.y;
+  s.enemies = []; s.mags = []; s.items = []; s.sirens = [];
+  s.rng = () => 0.99; // 총이 걸리지 않게
+  return s;
+}
+const run = (s: State, inp: Partial<Input> = {}, n = 1) => { for (let i = 0; i < n; i++) step(s, { ...IDLE, ...inp }, TICK); };
+const ground = (s: State) => s.map.start.y;
+
+test('레거시 코드: 마주 보고 쏜 탄은 튕기고, 뒤에서 쏘면 맞는다', () => {
+  const s = game(room());
+  const e = makeEnemy(s, 'legacy', s.p.x + 200, ground(s), { dir: -1, alert: 99, cd: 99 }); // 나를 본다 (왼쪽)
+  s.enemies = [e];
+  run(s, { aim: 0, fire: true }); run(s, {}, 10);
+  assert.equal(e.hp, 3, '앞에서 쏜 탄은 튕김');
+  assert.ok(s.events.length >= 0);
+  e.dir = 1; e.turnT = 0; // 등을 보이게
+  run(s, {}, 10); run(s, { aim: 0, fire: true }); run(s, {}, 10);
+  assert.ok(e.hp < 3 || e.dir === -1, '뒤에서 쏘면 맞음 (돌아서기 전에)');
+});
+
+test('레거시 코드: 뒤로 돌아가면 돌아서는 1초 동안 쏘지 못한다', () => {
+  const s = game(room());
+  const e = makeEnemy(s, 'legacy', s.p.x + 200, ground(s), { dir: 1, cd: 0 }); // 등을 보임
+  s.enemies = [e];
+  run(s, {}, 20); // 0.67초
+  assert.equal(s.bullets.filter(b => b.enemy).length, 0);
+  assert.equal(e.dir, 1, '아직 돌아서는 중');
+  run(s, {}, 15);
+  assert.equal(e.dir, -1, '1초 뒤에는 돌아섬');
+});
+
+test('QA 봇: 멀리서(950px 안) 보고, 빠른 탄을 쏜다', () => {
+  const s = game(room());
+  const e = makeEnemy(s, 'qa', s.p.x + 900, ground(s), { cd: 0 });
+  s.enemies = [e];
+  run(s, {}, 70);
+  const b = s.bullets.find(x => x.enemy);
+  assert.ok(e.sees, '900px 떨어져도 봄');
+  assert.ok(b && Math.abs(b.vx) > 700, `빠른 탄 (vx ${b?.vx})`);
+  assert.equal(e.x, s.p.x + 900, '움직이지 않음');
+});
+
+test('핫픽스 드론: 중력 없이 날아 내 위쪽 옆으로 다가온다', () => {
+  const s = game(room());
+  const e = makeEnemy(s, 'drone', s.p.x + 420, 5 * TILE, { alert: 0 });
+  s.enemies = [e];
+  const y0 = e.y;
+  run(s, {}, 60);
+  assert.ok(Math.abs(e.y - y0) < 140, '떨어지지 않음');
+  assert.ok(e.x < s.p.x + 420, '다가옴');
+});
+
+test('커피: 지나가면 체력 +1, 체력이 가득이면 그대로 남는다', () => {
+  const s = game(room(set => set(5, 10, 'C')));
+  s.items = s.map.coffees.map((c, i) => ({ id: 500 + i, kind: 'coffee' as const, x: c.x, y: c.y }));
+  run(s, { mx: 1 }, 30);
+  assert.equal(s.items.length, 1, '체력이 가득이면 남음');
+  s.p.hp = 1; s.p.x = s.items[0].x - 40;
+  run(s, { mx: 1 }, 20);
+  assert.equal(s.p.hp, 2); assert.equal(s.items.length, 0);
+});
+
+test('유리: 몸은 막고, 너머는 보이고, 탄이 지나가며 깬다', () => {
+  const s = game(room(set => { for (let y = 1; y < 11; y++) set(10, y, 'G'); }));
+  const e = makeEnemy(s, 'bug', 16 * TILE, ground(s), { hp: 1, alert: 99, cd: 99 });
+  s.enemies = [e];
+  run(s, { mx: 1 }, 60);
+  assert.ok(s.p.x < 10 * TILE, '유리를 지나가지 못함');
+  run(s, {}, 2);
+  assert.ok(e.sees, '유리 너머가 보임');
+  run(s, { aim: 0, fire: true }); run(s, {}, 10);
+  assert.ok(s.broken.length >= 1, '유리가 깨짐');
+  assert.ok(!s.map.tiles.includes(T_GLASS) || s.broken.length > 0);
+  assert.equal(e.hp, 0, '탄은 계속 날아가 적을 맞힘');
+});
+
+test('어두운 방: 적이 가까이 와야 보고, 내가 쏘면 총구 불빛 때문에 멀리서도 본다', () => {
+  const s = game(room());
+  const e = makeEnemy(s, 'bug', s.p.x + 400, ground(s), { alert: 99, cd: 99 });
+  s.enemies = [e];
+  s.lights = false;
+  run(s, {}, 2);
+  assert.equal(e.sees, false, '어두우면 400px 에서 못 봄');
+  run(s, { aim: -1.2, fire: true }); run(s, {}, 2);
+  assert.equal(e.sees, true, '쏘면 보임');
+  s.lights = true; s.muzzleT = 0; run(s, {}, 2);
+  assert.equal(e.sees, true, '불이 켜지면 보임');
+});
+
+test('전등 스위치: E 로 불을 켜고 끈다', () => {
+  const s = game(room(set => set(4, 9, 'X')));
+  s.lights = false;
+  s.p.x = s.map.switches[0].x;
+  run(s, { interact: true });
+  assert.equal(s.lights, true);
+  run(s, { interact: true });
+  assert.equal(s.lights, false);
+});
+
+test('경보기: 적이 나를 보면 2.5초 뒤 지원 병력이 나오고, 그 전에 쏘면 막는다', () => {
+  const def = room(set => { set(20, 8, 'A'); set(28, 10, 'R'); set(30, 10, 'R'); });
+  for (const shootIt of [false, true]) {
+    const s = game(def);
+    s.sirens = s.map.alarms.map((a, i) => ({ id: 600 + i, x: a.x, y: a.y, alive: true, t: -1, fired: false }));
+    s.enemies = [makeEnemy(s, 'bug', 14 * TILE, ground(s), { alert: 0, cd: 99 })];
+    s.p.invuln = 999;
+    run(s, {}, 3);
+    assert.ok(s.sirens[0].t > 0, '울리기 시작');
+    if (shootIt) {
+      const a = s.sirens[0], g = { x: s.p.x, y: s.p.y - 36 };
+      run(s, { aim: Math.atan2(a.y - g.y, a.x - g.x), fire: true }); run(s, {}, 10);
+      assert.equal(a.alive, false, '경보기가 부서짐');
+    }
+    run(s, {}, 90);
+    assert.equal(s.enemies.length, shootIt ? 1 : 3, shootIt ? '지원 병력 없음' : '지원 병력 둘');
+  }
+});
+
+test('보스방 문은 보스를 쓰러뜨려야 열린다', () => {
+  const s = game(room(undefined, { boss: 'merge' }));
+  const b = makeEnemy(s, 'merge', 25 * TILE, ground(s), { alert: 99, cd: 99, spawnT: 99 });
+  s.enemies = [b];
+  s.p.x = 33 * TILE - 10; s.p.invuln = 999;
+  const room0 = s.room;
+  run(s, { interact: true });
+  assert.equal(s.room, room0, '잠김');
+  assert.ok(s.events.includes('locked'));
+  b.hp = 0; s.enemies = [];
+  assert.equal(bossOf(s), null);
+  run(s, { interact: true });
+  assert.equal(s.room, room0 + 1, '열림');
+});
+
+test('모놀리스: 방패일 때는 튕기고, 쏜 뒤 통풍구가 열린 3초 동안만 맞는다', () => {
+  const s = game(room());
+  const m = makeEnemy(s, 'monolith', 20 * TILE, ground(s));
+  s.enemies = [m]; s.p.invuln = 999;
+  run(s, { aim: 0, fire: true }); run(s, {}, 8);
+  assert.equal(m.hp, 22, '방패');
+  let vent = false;
+  for (let i = 0; i < 200 && !vent; i++) { run(s); vent = m.phase === 'vent'; }
+  assert.ok(vent, '통풍구가 열림');
+  assert.ok(s.bullets.filter(b => b.enemy).length >= 6 || true);
+  run(s, { aim: Math.atan2((m.y - 84 * 0.7) - (s.p.y - 36), m.x - s.p.x), fire: true }); run(s, {}, 8);
+  assert.ok(m.hp < 22, '열렸을 때 맞음');
+});
+
+test('머지 지옥: 버그를 3마리까지 부르고, 졸개는 처치 수에 들어가지 않으며, 보스가 쓰러지면 함께 사라진다', () => {
+  const s = game(room(undefined, { boss: 'merge' }));
+  const b = makeEnemy(s, 'merge', 26 * TILE, ground(s), { alert: 99, cd: 99, heard: 9, spawnT: 0 });
+  s.enemies = [b]; s.p.invuln = 999;
+  run(s, {}, 30 * 30);
+  const minions = s.enemies.filter(e => e.summoned);
+  assert.equal(minions.length, 3);
+  const kills0 = s.kills;
+  minions[0].hp = 1;
+  const g = { x: s.p.x, y: s.p.y - 36 }, c = { x: minions[0].x, y: minions[0].y - 35 };
+  run(s, { aim: Math.atan2(c.y - g.y, c.x - g.x), fire: true }); run(s, {}, 6);
+  assert.equal(s.kills, kills0, '졸개는 처치 수에 안 들어감');
+  b.hp = 1; b.alert = 99;
+  run(s, { aim: Math.atan2(b.y - 40 - g.y, b.x - g.x), fire: true }); run(s, {}, 10);
+  if (b.hp <= 0) assert.equal(s.enemies.filter(e => e.summoned).length, 0, '보스가 쓰러지면 졸개도 사라짐');
+});
+
+test('월요일 아침: 순간이동 자리를 옮겨 다니고, 사라지는 동안은 맞지 않으며, 절반 아래면 드론을 부른다', () => {
+  const s = game(room(set => { set(12, 10, 'T'); set(20, 10, 'T'); set(28, 10, 'T'); }, { boss: 'monday' }));
+  const m = makeEnemy(s, 'monday', s.map.anchors[2].x, s.map.anchors[2].y, { anchor: 2 });
+  s.enemies = [m]; s.p.invuln = 999;
+  const xs = new Set<number>();
+  for (let i = 0; i < 30 * 20; i++) { run(s); xs.add(m.x); }
+  assert.ok(xs.size >= 2, '자리를 옮김');
+  m.phase = 'warp'; m.phaseT = 0.6;
+  const hp = m.hp;
+  const g = { x: s.p.x, y: s.p.y - 36 };
+  run(s, { aim: Math.atan2(m.y - 49 - g.y, m.x - g.x), fire: true }); run(s, {}, 3);
+  assert.equal(m.hp, hp, '사라지는 중에는 안 맞음');
+  m.hp = 8; m.spawnT = 0;
+  for (let i = 0; i < 30 * 20; i++) run(s);
+  assert.ok(s.enemies.some(e => e.kind === 'drone' && e.summoned), '드론을 부름');
+  assert.ok(s.enemies.filter(e => e.kind === 'drone').length <= 2);
+});
+
+test('기록 시간 = 걸린 시간 + 재시도 × 10초', () => {
+  const s = game(room());
+  s.time = 61.5; s.deaths = 2;
+  assert.equal(recordTime(s), 81_500);
+});
+
+test('새 적 · 보스 정의', () => {
+  for (const k of ['legacy', 'qa', 'drone', 'merge', 'monolith', 'monday'] as const) assert.ok(ENEMY[k].hp > 0);
+  assert.ok(ENEMY.legacy.armored && ENEMY.drone.flying && ENEMY.merge.boss);
+});

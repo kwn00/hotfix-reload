@@ -4,7 +4,7 @@ import { snapshot, roomMsg } from './protocol.ts';
 import { newGame, step, IDLE, TICK, CHECK_TIME, Enemy } from './game.ts';
 
 const enemy = (over: Partial<Enemy>): Enemy =>
-  ({ id: 1, kind: 'bug', x: 0, y: 0, vy: 0, hp: 1, dir: -1, alert: 9, aimT: 0, aimAng: Math.PI, cd: 99, burst: 0, burstT: 0, sees: false, heard: 0, ...over });
+  ({ id: 1, kind: 'bug', x: 0, y: 0, vy: 0, hp: 1, dir: -1, alert: 9, aimT: 0, aimAng: Math.PI, cd: 99, burst: 0, burstT: 0, sees: false, heard: 0, turnT: 0, phase: '', phaseT: 0, spawnT: 8, summoned: false, anchor: 0, hits: 0, ...over });
 
 test('스냅샷에 탄 수는 점검할 때만 담긴다 (주운 탄창의 탄 수도 없다)', () => {
   const s = newGame(1);

@@ -5,7 +5,7 @@ import { ROOMS, parseRoom } from './level.ts';
 
 const run = (s: ReturnType<typeof newGame>, inp = IDLE, n = 1) => { for (let i = 0; i < n; i++) step(s, inp, TICK); };
 const enemy = (s: ReturnType<typeof newGame>, over: Partial<Enemy>): Enemy =>
-  ({ id: 999, kind: 'bug', x: s.p.x + 200, y: s.p.y, vy: 0, hp: 1, dir: -1, alert: 0, aimT: 0, aimAng: Math.PI, cd: 99, burst: 0, burstT: 0, sees: false, heard: 0, ...over });
+  ({ id: 999, kind: 'bug', x: s.p.x + 200, y: s.p.y, vy: 0, hp: 1, dir: -1, alert: 0, aimT: 0, aimAng: Math.PI, cd: 99, burst: 0, burstT: 0, sees: false, heard: 0, turnT: 0, phase: '', phaseT: 0, spawnT: 8, summoned: false, anchor: 0, hits: 0, ...over });
 
 test('모든 방: 시작 자리는 바닥 위, 문이 있고, 적은 땅 위에 서 있다', () => {
   for (const r of ROOMS) {
