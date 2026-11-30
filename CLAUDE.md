@@ -33,6 +33,13 @@ Friday Deploy 세계관의 직접 장전 사이드뷰 액션 웹 게임이다 (�
 - **판 기록은 지우지 않는다**: DB 의 `runs` 표(검증 결과 · 입력 기록)는 사용자가 분명하게 지우라고 하기 전에는 지우거나, 못 읽게 만드는 변경을 하지 않는다 (나중에 리더보드가 된다).
   표의 모양을 바꿀 때는 예전 행을 그대로 읽을 수 있게 한다 (열 추가는 `ADD COLUMN IF NOT EXISTS`).
 
+## 레벨을 고칠 때
+
+- 지도 문법은 `src/shared/level.ts` 맨 위, 방 목록과 물리 기준은 `docs/design/content-0.5.md`.
+- `level.test.ts` 가 모든 방을 검사한다: 모양 규칙, **시작 자리에서 문까지 실제 물리(movePlayer)로 갈 수 있는지**, 탄이 모자라지 않은지(어림).
+  최대 점프는 2칸(90px)이다. 3칸 벽은 못 넘는다.
+- 첫 방(B1 · 탕비실)의 모양은 여러 테스트가 기대므로 바꾸지 않는다.
+
 ## 검증
 
 ```bash
@@ -47,7 +54,8 @@ npm run build       # 화면 빌드
 
 ## 구조
 
-- `src/shared` — 서버와 화면이 함께 쓰는 것: 총(`gun.ts`), 방 지도(`level.ts`), 시뮬레이션(`game.ts`), 결정적 수학(`dmath.ts`), 판 진행기(`runner.ts`), 입력 기록 · 다시 돌리기(`replay.ts`), 화면에 그릴 것(`protocol.ts`), 버전과 새 소식(`releases.ts`)
+- `src/shared` — 서버와 화면이 함께 쓰는 것: 총(`gun.ts`), 방 지도와 지도 문법(`level.ts`), 레벨 검사 도구(`levelcheck.ts`), 시뮬레이션(`game.ts`), 결정적 수학(`dmath.ts`), 판 진행기(`runner.ts`), 입력 기록 · 다시 돌리기(`replay.ts`), 화면에 그릴 것(`protocol.ts`), 버전과 새 소식(`releases.ts`)
 - `server` — 진입점 · 정적 파일 · API(`index.ts`), 판 토큰 · 검증(`runs.ts`), 판 기록 저장소(`store.ts`: DATABASE_URL 이 있으면 PostgreSQL(Neon), 없으면 메모리), 요청 제한(`security.ts`)
 - `src/client` — 판 돌리기 · 입력 · HUD · 검증 올리기(`main.ts`), three.js 화면(`scene.ts`), 아래의 총 리그(`rig.ts`), 픽셀 스프라이트(`art.ts`), 키(`keys.ts`), 조작법(`guide.ts`), 새 소식(`news.ts`), 효과음(`sound.ts`), `index.html`
 - `docs/releases/` — 버전별 GitHub 릴리즈 본문
+- `docs/design/` — 컨텐츠 기획 (방 목록 · 적 · 보스 · 장치 · 레벨을 만들 때의 물리)
