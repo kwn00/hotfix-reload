@@ -87,10 +87,14 @@ export function ammoBudget(rooms: readonly RoomDef[]): { room: number; balance: 
   rooms.forEach((def, i) => {
     const m = parseRoom(def);
     let need = 0, kills = 0;
-    for (const e of m.enemies) { need += ENEMY[e.kind].hp * 1.6; kills++; }
-    if (def.boss === 'merge') { need += 6 * 1.6; kills += 6; } // 보스가 부르는 졸개
-    if (def.boss === 'monday') { need += 3 * 1.6; kills += 3; }
-    have += m.mags.length * 4.5 + kills * 0.5 * 3.5 - need;
+    // 빗나감 · 방패에 튕김을 넉넉히: 보통 적은 체력 × 1.8, 레거시는 × 2.5, 모놀리스는 × 2.2
+    for (const e of m.enemies) { need += ENEMY[e.kind].hp * (e.kind === 'legacy' ? 2.5 : e.kind === 'monolith' ? 2.2 : 1.8); if (!ENEMY[e.kind].boss) kills++; }
+    if (def.boss === 'merge') need += 6 * 1.8; // 보스가 부르는 졸개 (떨어뜨리는 탄은 적다)
+    if (def.boss === 'monday') need += 3 * 1.8;
+    // 경보기가 울리면 지원 병력 (R 자리마다 하나)
+    if (m.alarms.length) { need += m.spawns.length * 1.8; kills += m.spawns.length; }
+    // 바닥 탄창 평균 5.5발, 적이 떨어뜨리는 탄창 60% × 평균 4발. 방을 나갈 때 칸이 모자라 버리는 탄은 따지지 않는다
+    have += m.mags.length * 5.5 + kills * 0.6 * 4 - need;
     out.push({ room: i, balance: Math.round(have) });
   });
   return out;

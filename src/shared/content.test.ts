@@ -149,18 +149,18 @@ test('보스방 문은 보스를 쓰러뜨려야 열린다', () => {
   assert.equal(s.room, room0 + 1, '열림');
 });
 
-test('모놀리스: 방패일 때는 튕기고, 쏜 뒤 통풍구가 열린 3초 동안만 맞는다', () => {
+test('모놀리스: 방패일 때는 튕기고, 쏜 뒤 통풍구가 열린 3.5초 동안만 맞는다', () => {
   const s = game(room());
   const m = makeEnemy(s, 'monolith', 20 * TILE, ground(s));
   s.enemies = [m]; s.p.invuln = 999;
   run(s, { aim: 0, fire: true }); run(s, {}, 8);
-  assert.equal(m.hp, 22, '방패');
+  assert.equal(m.hp, 16, '방패');
   let vent = false;
   for (let i = 0; i < 200 && !vent; i++) { run(s); vent = m.phase === 'vent'; }
   assert.ok(vent, '통풍구가 열림');
   assert.ok(s.bullets.filter(b => b.enemy).length >= 6 || true);
   run(s, { aim: Math.atan2((m.y - 84 * 0.7) - (s.p.y - 36), m.x - s.p.x), fire: true }); run(s, {}, 8);
-  assert.ok(m.hp < 22, '열렸을 때 맞음');
+  assert.ok(m.hp < 16, '열렸을 때 맞음');
 });
 
 test('머지 지옥: 버그를 3마리까지 부르고, 졸개는 처치 수에 들어가지 않으며, 보스가 쓰러지면 함께 사라진다', () => {
@@ -207,4 +207,15 @@ test('기록 시간 = 걸린 시간 + 재시도 × 10초', () => {
 test('새 적 · 보스 정의', () => {
   for (const k of ['legacy', 'qa', 'drone', 'merge', 'monolith', 'monday'] as const) assert.ok(ENEMY[k].hp > 0);
   assert.ok(ENEMY.legacy.armored && ENEMY.drone.flying && ENEMY.merge.boss);
+});
+
+test('바로 옆에 붙은 적도 쏘면 맞는다 (탄이 적을 지나친 자리에서 생기지 않게)', () => {
+  const s = game(room());
+  for (const dx of [6, 12, 20]) {
+    const e = makeEnemy(s, 'bug', s.p.x + dx, ground(s), { alert: 99, cd: 99 });
+    s.enemies = [e];
+    s.gun.busy = 0;
+    run(s, { aim: 0, fire: true }); run(s, {}, 2);
+    assert.equal(e.hp, 0, `${dx}px 옆의 적`);
+  }
 });

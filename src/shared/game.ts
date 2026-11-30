@@ -40,7 +40,7 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   qa:       { label: 'QA 봇',                 hp: 1, speed: 0,  w: 20, h: 52, telegraph: 1.6, cd: 3.0, shots: 1, burstGap: 0,    pellets: 1, spread: 0,    range: 950, bulletSpeed: 820 },
   drone:    { label: '핫픽스 드론',            hp: 1, speed: 80, w: 22, h: 18, telegraph: 0.7, cd: 2.2, shots: 2, burstGap: 0.15, pellets: 1, spread: 0.1,  range: 480, flying: true },
   merge:    { label: '머지 지옥',              hp: 14, speed: 30, w: 48, h: 66, telegraph: 1.0, cd: 2.4, shots: 1, burstGap: 0,   pellets: 7, spread: 0.55, range: 460, boss: true },
-  monolith: { label: '모놀리스',               hp: 22, speed: 0, w: 56, h: 84, telegraph: 1.3, cd: 1.5, shots: 2, burstGap: 0.45, pellets: 6, spread: 0.9,  range: 900, boss: true },
+  monolith: { label: '모놀리스',               hp: 16, speed: 0, w: 56, h: 84, telegraph: 1.3, cd: 1.5, shots: 2, burstGap: 0.45, pellets: 6, spread: 0.9,  range: 900, boss: true },
   monday:   { label: '월요일 아침',             hp: 18, speed: 0, w: 34, h: 70, telegraph: 0.7, cd: 1.6, shots: 3, burstGap: 0.12, pellets: 1, spread: 0.06, range: 800, boss: true },
 };
 
@@ -207,7 +207,7 @@ function resetRoom(s: State) {
     m.anchors.forEach((a, i) => { if (Math.abs(a.x - e.x) < Math.abs(m.anchors[best].x - e.x)) best = i; });
     e.anchor = best; e.x = m.anchors[best].x; e.y = m.anchors[best].y;
   }
-  s.mags = m.mags.map(g => ({ id: s.nextId++, x: g.x, y: g.y, rounds: 2 + Math.floor(s.rng() * 6) }));
+  s.mags = m.mags.map(g => ({ id: s.nextId++, x: g.x, y: g.y, rounds: 3 + Math.floor(s.rng() * 6) })); // 3~8발
   s.items = m.coffees.map(c => ({ id: s.nextId++, kind: 'coffee' as const, x: c.x, y: c.y }));
   s.sirens = m.alarms.map(a => ({ id: s.nextId++, x: a.x, y: a.y, alive: true, t: -1, fired: false }));
   s.broken = []; s.lights = !def.dark; s.muzzleT = 0;
@@ -389,7 +389,8 @@ export function shoot(s: State) {
     const diff = Math.abs(datan2(dsin(a - s.aim), dcos(a - s.aim)));
     if (diff < best && clear(s.map, g.x, g.y, al.x, al.y)) { best = diff; ang = a; }
   }
-  s.bullets.push({ id: s.nextId++, x: g.x + dcos(ang) * 14, y: g.y + dsin(ang) * 14, vx: dcos(ang) * PLAYER_BULLET, vy: dsin(ang) * PLAYER_BULLET, life: 1, enemy: false });
+  // 탄은 몸 안(총을 든 자리)에서 출발한다. 총구 앞에서 출발하면 바로 붙어 있는 적을 지나쳐 버린다
+  s.bullets.push({ id: s.nextId++, x: g.x, y: g.y, vx: dcos(ang) * PLAYER_BULLET, vy: dsin(ang) * PLAYER_BULLET, life: 1, enemy: false });
   s.flashes.push({ x: g.x + dcos(ang) * 16, y: g.y + dsin(ang) * 16, enemy: false });
   s.muzzleT = 1.2; // 어두워도 총구 불빛 때문에 한동안 멀리서 보인다
   // 총소리를 들은 적은 바로 반응한다
@@ -432,7 +433,7 @@ function kill(s: State, e: Enemy, melee: boolean) {
     return;
   }
   s.kills++;
-  if (s.rng() < 0.5) s.mags.push({ id: s.nextId++, x: e.x, y: Math.max(e.y, groundBelow(s, e.x, e.y)), rounds: 1 + Math.floor(s.rng() * 6) });
+  if (s.rng() < 0.6) s.mags.push({ id: s.nextId++, x: e.x, y: Math.max(e.y, groundBelow(s, e.x, e.y)), rounds: 2 + Math.floor(s.rng() * 5) }); // 60% · 2~6발
 }
 
 /** 그 자리 아래의 땅 높이 (날던 드론이 떨어뜨린 탄창이 바닥에 놓이게) */
@@ -564,7 +565,7 @@ function monolith(s: State, e: Enemy, dt: number) {
   if (e.burst > 0) {
     e.burstT -= dt;
     if (e.burstT <= 0) { e.aimAng = datan2(target.y - c.y, target.x - c.x); enemyShot(s, e); e.burst--; e.burstT = d.burstGap; }
-    if (e.burst <= 0) { e.phase = 'vent'; e.phaseT = 3; }
+    if (e.burst <= 0) { e.phase = 'vent'; e.phaseT = 3.5; }
     return;
   }
   e.phaseT -= dt;
