@@ -21,6 +21,17 @@ export interface ReleaseNote {
 /** 최신 버전이 맨 위 */
 export const RELEASES: readonly ReleaseNote[] = [
   {
+    version: '0.5.1',
+    date: '2026-12-01',
+    title: '슬라이드가 움직여요',
+    items: [
+      '쏠 때마다 슬라이드가 뒤로 밀렸다가 돌아와요.',
+      '탄을 다 쓰면 슬라이드가 뒤로 멈춰요. 그동안은 방아쇠가 먹히지 않아요.',
+      '새 탄창을 꽂고 Space 로 슬라이드를 당기면 닫히면서 장전돼요.',
+      '총이 걸리면 탄피가 끼어 슬라이드가 덜 닫혀 보여요.',
+    ],
+  },
+  {
     version: '0.5.0',
     date: '2026-11-30',
     title: '15층 탈출 · 새 적과 보스 셋',

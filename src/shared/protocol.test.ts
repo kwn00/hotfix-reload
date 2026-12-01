@@ -13,7 +13,9 @@ test('스냅샷에 탄 수는 점검할 때만 담긴다 (주운 탄창의 탄 �
   assert.equal(snap.ammo, null);
   for (const m of snap.mags) assert.equal('rounds' in m, false);
   const json = JSON.stringify(snap);
-  assert.doesNotMatch(json, /rounds|chamber|jammed|"mag":\d/);
+  assert.doesNotMatch(json, /rounds|chamber|"mag":\d/);
+  // 걸림 · 슬라이드 멈춤은 보이는 상태다 (걸리는 순간 탄피가 배출구에 끼어 보이고, 멈춘 슬라이드는 눈에 보인다)
+  assert.deepEqual({ open: snap.gun.open, jammed: snap.gun.jammed }, { open: false, jammed: false });
   for (let t = 0; t < CHECK_TIME + 0.1; t += TICK) step(s, { ...IDLE, check: true }, TICK);
   assert.deepEqual(snapshot(s).ammo, { chamber: 1, mag: 8, slots: [8, 8, null, null], grip: null });
 });

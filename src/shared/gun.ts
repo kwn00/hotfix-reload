@@ -1,5 +1,6 @@
 // 권총(hotfix.sh) 상태 머신. 화면과 무관한 순수 로직이라 테스트로 고정한다.
 // 직접 장전: 탄창 빼기(바닥에 떨어짐) → 칸(1~4)에서 손으로 쥐기 → 꽂기 → 슬라이드 당기기. 가끔 총이 걸린다.
+// 빈 탄창이 꽂힌 채 마지막 탄을 쏘면 슬라이드가 뒤로 멈춘다(후퇴고정). 새 탄창을 꽂고 슬라이드를 당기면 닫히며 장전된다.
 // 탄 수는 화면에 나오지 않는다. 직접 세거나 점검(git status)으로 확인한다.
 
 export const MAG_SIZE = 8;
@@ -7,6 +8,7 @@ export const SLOTS = 4;
 
 export interface Gun {
   chamber: boolean;              // 약실에 탄이 있는가
+  open: boolean;                 // 슬라이드가 뒤로 멈춰 열려 있는가 (빈 탄창이 꽂힌 채 마지막 탄을 쐈거나 슬라이드를 당겼을 때)
   jammed: boolean;               // 걸림: 슬라이드를 당겨야 풀린다
   mag: number | null;            // 꽂힌 탄창의 탄 수 (null = 탄창 없음)
   slots: (number | null)[];      // 탄창 칸 1~4 (null = 빈 칸)
@@ -17,6 +19,8 @@ export interface Gun {
 
 export type GunEvent =
   | 'fire' | 'dry' | 'jam' | 'jammed' | 'eject' | 'insert' | 'no-mag' | 'rack' | 'rack-waste' | 'unjam'
+  // 슬라이드가 뒤로 멈춤 · 열린 채로 방아쇠를 당김 (방아쇠가 먹히지 않는다)
+  | 'slide-lock' | 'slide-open'
   | 'grab' | 'stow' | 'hand-full' | 'empty-slot' | 'no-slot'
   | 'busy' | 'pickup' | 'hit' | 'dead' | 'kill' | 'takedown' | 'enemy-fire' | 'door'
   // 0.5: 방 장치 · 보스
@@ -26,7 +30,7 @@ export const TIME = { eject: 0.2, grab: 0.3, stow: 0.3, insert: 0.45, rack: 0.3,
 export const JAM_CHANCE = 0.04;
 
 export function newGun(): Gun {
-  return { chamber: true, jammed: false, mag: MAG_SIZE, slots: [MAG_SIZE, MAG_SIZE, null, null], grip: null, busy: 0, dropped: null };
+  return { chamber: true, open: false, jammed: false, mag: MAG_SIZE, slots: [MAG_SIZE, MAG_SIZE, null, null], grip: null, busy: 0, dropped: null };
 }
 
 export const cloneGun = (g: Gun): Gun => ({ ...g, slots: [...g.slots], dropped: null });
@@ -37,12 +41,17 @@ export function tick(g: Gun, dt: number): void { g.busy = Math.max(0, g.busy - d
 export function fire(g: Gun, rand: number): GunEvent {
   if (g.busy > 0) return 'busy';
   if (g.jammed) { g.busy = 0.1; return 'jammed'; }
+  // 슬라이드가 열려 있으면 약실도 비어 있다. 헛방과 같은 시간이 걸린다
+  if (g.open) { g.busy = 0.08; return 'slide-open'; }
   if (!g.chamber) { g.busy = 0.08; return 'dry'; }
   g.busy = TIME.fire;
   if (g.mag !== null && g.mag > 0) {
     g.mag--; g.chamber = true;
     if (rand < JAM_CHANCE) { g.jammed = true; return 'jam'; }
-  } else g.chamber = false;
+  } else {
+    // 마지막 탄: 빈 탄창이 꽂혀 있으면 슬라이드가 뒤로 멈춘다. 탄창이 없으면 그냥 닫힌다
+    g.chamber = false; g.open = g.mag === 0;
+  }
   return 'fire';
 }
 
@@ -81,12 +90,16 @@ export function insert(g: Gun): GunEvent {
   return 'insert';
 }
 
-/** 슬라이드 당기기. 약실의 탄(걸린 탄 포함)은 튕겨 나가 버려진다 */
+/**
+ * 슬라이드 당기기. 약실의 탄(걸린 탄 포함)은 튕겨 나가 버려진다.
+ * 탄창에 탄이 있으면 닫히며 장전되고, 빈 탄창이면 다시 뒤로 멈추고, 탄창이 없으면 빈 채로 닫힌다
+ */
 export function rack(g: Gun): GunEvent {
   if (g.busy > 0) return 'busy';
   const wasJammed = g.jammed, wasted = g.chamber && !wasJammed;
   g.jammed = false; g.chamber = false;
-  if (g.mag !== null && g.mag > 0) { g.mag--; g.chamber = true; }
+  if (g.mag !== null && g.mag > 0) { g.mag--; g.chamber = true; g.open = false; }
+  else g.open = g.mag === 0;
   g.busy = wasJammed ? TIME.unjam : TIME.rack;
   return wasJammed ? 'unjam' : wasted ? 'rack-waste' : 'rack';
 }

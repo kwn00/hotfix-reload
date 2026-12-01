@@ -234,8 +234,19 @@ const MSG: Partial<Record<GunEvent, string>> = {
   dry: '찰칵. 약실이 비었어요', jam: '총이 걸렸어요! 슬라이드를 당기세요 (Space)', jammed: '걸렸어요! Space',
   'no-mag': '탄창이 없어요', 'rack-waste': '한 발이 튕겨 나갔어요', 'hand-full': '손에 이미 탄창이 있어요 (G 로 넣기)',
   'empty-slot': '빈 칸이에요', 'no-slot': '넣을 칸이 없어요',
+  'slide-lock': '슬라이드가 뒤로 멈췄어요. 탄창이 비었어요', 'slide-open': '슬라이드가 열려 있어요. 새 탄창을 꽂고 Space',
 };
 function ev(s: State, e: GunEvent) { if (e === 'busy') return; s.events.push(e); const m = MSG[e]; if (m) say(s, m); }
+/**
+ * 총 동작을 하고 사건을 알린다. 그 동작으로 슬라이드가 뒤로 멈췄으면 그것도 알린다
+ * (새로 멈췄을 때, 그리고 열린 채로 당겼는데 빈 탄창이라 다시 멈췄을 때. 어느 쪽이든 그 순간 탄창은 비어 있다)
+ */
+function gunEv(s: State, act: (g: Gun) => GunEvent): GunEvent {
+  const was = s.gun.open, e = act(s.gun);
+  ev(s, e);
+  if (s.gun.open && (!was || e === 'rack')) ev(s, 'slide-lock');
+  return e;
+}
 
 // ---------- 한 틱 ----------
 const ACTIONS: Record<Action, (g: Gun) => GunEvent> = {
@@ -281,7 +292,7 @@ export function step(s: State, inp: Input, dt: number): void {
   } else {
     movePlayer(s.map, p, inp, pdt);
 
-    if (inp.act) ev(s, ACTIONS[inp.act](s.gun));
+    if (inp.act) gunEv(s, ACTIONS[inp.act]);
     // 빠진 탄창은 발밑(공중이면 아래 바닥)에 떨어진다 (남은 탄 그대로. 다시 주울 수 있다)
     if (s.gun.dropped !== null) {
       const x = p.x + p.face * 6;
@@ -372,8 +383,7 @@ function touchingDoor(s: State) {
 }
 
 export function shoot(s: State) {
-  const e0 = fire(s.gun, s.rng());
-  ev(s, e0);
+  const e0 = gunEv(s, gun => fire(gun, s.rng()));
   if (e0 !== 'fire' && e0 !== 'jam') return;
   const g = pGun(s.p);
   let ang = s.aim;
