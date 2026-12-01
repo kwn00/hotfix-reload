@@ -14,8 +14,11 @@ export class Guide {
   private hint = document.getElementById('guide-hint')!;
   private toggleBtn = document.getElementById('guide-toggle') as HTMLButtonElement;
   private hidden = false;
-  /** 사건으로 아는 "다음에 할 일" (꽂았으면 슬라이드, 걸렸으면 풀기, 헛방이면 탄창 확인, 슬라이드가 뒤로 멈췄으면 탄창 갈기) */
-  private need: 'rack' | 'unjam' | 'dry' | 'open' | null = null;
+  /**
+   * 사건으로 아는 "다음에 할 일" (꽂았으면 슬라이드, 헛방이면 탄창 확인, 방금 슬라이드가 뒤로 멈췄으면 빈 탄창 빼기).
+   * 걸림 · 슬라이드가 열려 있는 것은 보이는 상태로 본다 (다시 시작해 총이 돌아와도 맞게)
+   */
+  private need: 'rack' | 'dry' | 'open' | null = null;
 
   constructor() {
     try { this.hidden = localStorage.getItem(KEY) === '1'; } catch { /* 무시 */ }
@@ -46,22 +49,23 @@ export class Guide {
   update(s: SnapMsg, events: readonly string[]) {
     for (const e of events) {
       if (e === 'insert') this.need = 'rack';
-      else if (e === 'jam' || e === 'jammed') this.need = 'unjam';
       else if (e === 'dry') this.need = this.need ?? 'dry';
+      // 방금 뒤로 멈춤: 그 순간 탄창은 반드시 비어 있다 (당기기 뒤에 오면 당기기보다 나중에 본다)
       else if (e === 'slide-lock') this.need = 'open';
-      else if (e === 'slide-open') this.need = this.need ?? 'open';
-      else if (e === 'rack' || e === 'rack-waste' || e === 'unjam' || e === 'fire') this.need = null;
-      else if (e === 'eject') this.need = null;
+      else if (e === 'rack' || e === 'rack-waste' || e === 'unjam' || e === 'fire' || e === 'eject') this.need = null;
     }
     if (s.dead) this.need = null;
     let h = '';
     if (s.dead || s.won) h = '';
-    else if (this.need === 'unjam') h = '총이 걸렸어요 → Space';
+    else if (s.gun.jammed) h = '총이 걸렸어요 → Space';
     else if (this.need === 'rack') h = '꽂았으면 → Space 로 슬라이드';
     else if (!s.gun.magIn && s.gun.grip) h = '쥔 탄창 꽂기 → F';
     else if (!s.gun.magIn && s.gun.slots.some(Boolean)) h = '탄창 쥐기 → 1~4';
     else if (!s.gun.magIn) h = '탄창이 없어요 → E 로 바닥 탄창 줍기';
     else if (this.need === 'open') h = '탄을 다 썼어요 → R 로 빈 탄창 빼기';
+    // 다시 시작해 열린 총이 돌아오면 꽂힌 탄창에 탄이 있는지 알 수 없다. 당겨 보면 안다:
+    // 탄이 있으면 닫히며 장전되고, 비었으면 다시 멈춰(slide-lock) 위의 "빈 탄창 빼기"로 바뀐다
+    else if (s.gun.open) h = '슬라이드가 열려 있어요 → Space';
     else if (this.need === 'dry') h = '헛방! 다 썼다면 → R 로 탄창 빼기';
     else if (s.enemies.some(e => e.aim !== null)) h = '조준선! → S 로 숙이기 · 책상 뒤로';
     this.hint.textContent = h;

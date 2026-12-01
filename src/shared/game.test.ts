@@ -137,6 +137,30 @@ test('다 쏘면 슬라이드가 뒤로 멈춰 화면에 보이고, 새 탄창�
   assert.deepEqual(act({ fire: true }), ['fire']);
 });
 
+test('열린 채 빈 탄창으로 슬라이드를 당기면 다시 멈췄다고 알린다 (탄창이 없으면 닫힌다)', () => {
+  const s = newGame(1); s.enemies = []; s.rng = () => 0.99;
+  const act = (inp: Partial<typeof IDLE>) => { s.gun.busy = 0; run(s, { ...IDLE, ...inp }); return [...s.events]; };
+  s.gun.mag = 0;
+  assert.deepEqual(act({ fire: true }), ['fire', 'slide-lock']);
+  assert.deepEqual(act({ act: 'rack' }), ['rack', 'slide-lock'], '빈 탄창이라 다시 멈춘다');
+  assert.equal(snapshot(s).gun.open, true);
+  act({ act: 'eject' });
+  assert.deepEqual(act({ act: 'rack' }), ['rack'], '탄창이 없으면 빈 채로 닫힌다');
+  assert.equal(snapshot(s).gun.open, false);
+});
+
+test('걸림은 화면 상태로 보이고, 다음 방으로 가도 그대로다 (슬라이드를 당기면 풀린다)', () => {
+  const s = newGame(1); s.enemies = []; s.rng = () => 0; // 쏘면 걸린다
+  s.gun.busy = 0; run(s, { ...IDLE, fire: true });
+  assert.deepEqual(s.events, ['jam']);
+  assert.equal(snapshot(s).gun.jammed, true);
+  enterRoom(s, 1); s.enemies = [];
+  assert.equal(snapshot(s).gun.jammed, true);
+  s.gun.busy = 0; run(s, { ...IDLE, act: 'rack' });
+  assert.deepEqual(s.events, ['unjam']);
+  assert.equal(snapshot(s).gun.jammed, false);
+});
+
 test('경계 상태: 적이 나를 보면 장애(alarmed)', () => {
   const s = newGame(1);
   s.enemies = [enemy(s, { x: s.p.x + 150 })];

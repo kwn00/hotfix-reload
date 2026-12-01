@@ -28,8 +28,8 @@ export function sfx(ev: string) {
     case 'eject': tone(300, 0.06); break;
     case 'insert': tone(420, 0.05); tone(620, 0.05); break;
     case 'rack': case 'rack-waste': case 'unjam': tone(700, 0.04); tone(500, 0.05); break;
-    // 슬라이드가 뒤로 멈출 때 철컥 (총소리 바로 뒤에). 열린 채 당긴 방아쇠는 소리가 없다
-    case 'slide-lock': setTimeout(() => { tone(880, 0.03, 'square', 0.05); tone(360, 0.06, 'square', 0.04); }, 60); break;
+    // 슬라이드가 뒤로 멈출 때 철컥 (총소리 바로 뒤, 슬라이드가 멈춤쇠에 걸리는 때). 열린 채 당긴 방아쇠는 헛방 소리를 내지 않는다
+    case 'slide-lock': setTimeout(() => { tone(880, 0.03, 'square', 0.05); tone(360, 0.06, 'square', 0.04); }, 80); break;
     case 'pickup': tone(880, 0.06, 'triangle'); break;
     case 'hit': tone(200, 0.15, 'sawtooth', 0.08, 0.5); break;
     case 'dead': tone(120, 0.6, 'sawtooth', 0.08, 0.3); break;
