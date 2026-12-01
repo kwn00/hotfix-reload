@@ -42,8 +42,8 @@ export interface SnapMsg {
   record: number;
   flashes: { x: number; y: number; enemy: boolean }[];
   impacts: { x: number; y: number }[];
-  /** 총의 보이는 상태: 탄창이 꽂혔는지, 칸마다 탄창이 있는지, 손에 쥐었는지 (탄 수는 없다) */
-  gun: { magIn: boolean; slots: boolean[]; grip: boolean; busy: number };
+  /** 총의 보이는 상태: 탄창이 꽂혔는지, 슬라이드가 뒤로 멈췄는지, 칸마다 탄창이 있는지, 손에 쥐었는지 (탄 수는 없다) */
+  gun: { magIn: boolean; open: boolean; slots: boolean[]; grip: boolean; busy: number };
   alarm: Alarm;
   ammo: AmmoView | null;
   checking: number;
@@ -86,7 +86,7 @@ export function snapshot(s: State): SnapMsg {
     record: recordTime(s),
     flashes: s.flashes.map(f => ({ x: r1(f.x), y: r1(f.y), enemy: f.enemy })),
     impacts: s.impacts.map(i => ({ x: r1(i.x), y: r1(i.y) })),
-    gun: { magIn: g.mag !== null, slots: g.slots.map(v => v !== null), grip: g.grip !== null, busy: r2(g.busy) },
+    gun: { magIn: g.mag !== null, open: g.open, slots: g.slots.map(v => v !== null), grip: g.grip !== null, busy: r2(g.busy) },
     alarm: s.alarm,
     ammo: s.checkHold >= CHECK_TIME ? { chamber: g.chamber ? 1 : 0, mag: g.mag, slots: [...g.slots], grip: g.grip } : null,
     checking: r2(Math.min(1, s.checkHold / CHECK_TIME)),

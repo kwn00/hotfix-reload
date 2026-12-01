@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newGame, step, IDLE, enterRoom, TICK, solid, ENEMY, Enemy } from './game.ts';
 import { ROOMS, parseRoom } from './level.ts';
+import { snapshot } from './protocol.ts';
+import { MAG_SIZE } from './gun.ts';
 
 const run = (s: ReturnType<typeof newGame>, inp = IDLE, n = 1) => { for (let i = 0; i < n; i++) step(s, inp, TICK); };
 const enemy = (s: ReturnType<typeof newGame>, over: Partial<Enemy>): Enemy =>
@@ -116,6 +118,23 @@ test('빠진 탄창은 바닥에 떨어지고, E 로 다시 줍는다', () => {
   run(s, { ...IDLE, interact: true });
   assert.equal(s.mags.length, 0);
   assert.deepEqual(s.gun.slots, [8, 8, 8, null]);
+});
+
+test('다 쏘면 슬라이드가 뒤로 멈춰 화면에 보이고, 새 탄창을 꽂고 당기면 닫힌다', () => {
+  const s = newGame(1); s.enemies = []; s.rng = () => 0.99; // 걸리지 않게
+  const act = (inp: Partial<typeof IDLE>) => { s.gun.busy = 0; run(s, { ...IDLE, ...inp }); return [...s.events]; };
+  for (let i = 0; i < MAG_SIZE; i++) assert.deepEqual(act({ fire: true }), ['fire']);
+  assert.equal(snapshot(s).gun.open, false);
+  assert.deepEqual(act({ fire: true }), ['fire', 'slide-lock'], '마지막 탄을 쏘면 슬라이드가 멈춘다');
+  assert.equal(snapshot(s).gun.open, true);
+  assert.ok(s.log.some(l => l.text.includes('슬라이드가 뒤로 멈췄어요')));
+  assert.deepEqual(act({ fire: true }), ['slide-open']);
+  assert.equal(s.flashes.length, 0, '열린 채로는 탄이 나가지 않는다');
+  act({ act: 'eject' }); act({ act: 'grab1' }); act({ act: 'insert' });
+  assert.equal(snapshot(s).gun.open, true, '탄창을 갈아 끼워도 당기기 전까지는 열려 있다');
+  assert.deepEqual(act({ act: 'rack' }), ['rack']);
+  assert.equal(snapshot(s).gun.open, false);
+  assert.deepEqual(act({ fire: true }), ['fire']);
 });
 
 test('경계 상태: 적이 나를 보면 장애(alarmed)', () => {

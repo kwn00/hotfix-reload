@@ -14,8 +14,8 @@ export class Guide {
   private hint = document.getElementById('guide-hint')!;
   private toggleBtn = document.getElementById('guide-toggle') as HTMLButtonElement;
   private hidden = false;
-  /** 사건으로 아는 "다음에 할 일" (꽂았으면 슬라이드, 걸렸으면 풀기, 헛방이면 탄창 확인) */
-  private need: 'rack' | 'unjam' | 'dry' | null = null;
+  /** 사건으로 아는 "다음에 할 일" (꽂았으면 슬라이드, 걸렸으면 풀기, 헛방이면 탄창 확인, 슬라이드가 뒤로 멈췄으면 탄창 갈기) */
+  private need: 'rack' | 'unjam' | 'dry' | 'open' | null = null;
 
   constructor() {
     try { this.hidden = localStorage.getItem(KEY) === '1'; } catch { /* 무시 */ }
@@ -48,6 +48,8 @@ export class Guide {
       if (e === 'insert') this.need = 'rack';
       else if (e === 'jam' || e === 'jammed') this.need = 'unjam';
       else if (e === 'dry') this.need = this.need ?? 'dry';
+      else if (e === 'slide-lock') this.need = 'open';
+      else if (e === 'slide-open') this.need = this.need ?? 'open';
       else if (e === 'rack' || e === 'rack-waste' || e === 'unjam' || e === 'fire') this.need = null;
       else if (e === 'eject') this.need = null;
     }
@@ -59,6 +61,7 @@ export class Guide {
     else if (!s.gun.magIn && s.gun.grip) h = '쥔 탄창 꽂기 → F';
     else if (!s.gun.magIn && s.gun.slots.some(Boolean)) h = '탄창 쥐기 → 1~4';
     else if (!s.gun.magIn) h = '탄창이 없어요 → E 로 바닥 탄창 줍기';
+    else if (this.need === 'open') h = '탄을 다 썼어요 → R 로 빈 탄창 빼기';
     else if (this.need === 'dry') h = '헛방! 다 썼다면 → R 로 탄창 빼기';
     else if (s.enemies.some(e => e.aim !== null)) h = '조준선! → S 로 숙이기 · 책상 뒤로';
     this.hint.textContent = h;

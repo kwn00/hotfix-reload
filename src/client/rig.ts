@@ -1,5 +1,5 @@
 // 화면 아래의 총 리그: 복셀(픽셀을 입체로 쌓은) 권총 + 탄창 칸 1~4 + 손에 쥔 탄창.
-// 서버가 보낸 "보이는 상태"(꽂힘 · 칸 · 손)와 사건(쏘기 · 빼기 · 꽂기 · 당기기 · 걸림)만으로 움직인다.
+// 서버가 보낸 "보이는 상태"(꽂힘 · 슬라이드 멈춤 · 칸 · 손)와 사건(쏘기 · 빼기 · 꽂기 · 당기기 · 걸림)만으로 움직인다.
 // 탄 수는 점검(git status) 중일 때만 탄창 옆에 탄으로 쌓아 보여 준다.
 import * as THREE from 'three';
 import type { SnapMsg } from '../shared/protocol.ts';
@@ -43,6 +43,13 @@ const SLIDE = [
   'kmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmk',
   '.kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk',
 ];
+/** 총열(위 세 줄)과 복좌 스프링 막대(아래 줄). 슬라이드 안에 숨어 있다가 슬라이드가 뒤로 가면 앞쪽이 드러난다 */
+const BARREL = [
+  'lllllllllllllllllllllllll',
+  'nnnnnnnnnnnnnnnnnnnnnnnnn',
+  'mmmmmmmmmmmmmmmmmmmmmmmmm',
+];
+const ROD = ['ddddddddddddddddddd'];
 const FRAME = [
   '....kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk.',
   '...kddddddddddddddddddddddddddddddddddk.',
@@ -77,6 +84,8 @@ const MAG = [
   '..kkkkkkk',
 ];
 const MAG_OFFSET = { x: 5, y: 9 }; // 몸통 격자에서 탄창이 들어가는 자리
+/** 슬라이드가 뒤로 멈춘 자리 (손으로 끝까지 당긴 -11 보다 조금 앞) */
+const SLIDE_LOCK = -9;
 const GUN_C = { x: 22, y: -12 };    // 총 그림의 가운데 (돌리고 뒤집는 축)
 
 function bulletCells(): Grid { return [{ x: 0, y: 0, c: 'O' }, { x: 1, y: 0, c: 'Y' }, { x: 2, y: 0, c: 'Y' }, { x: 3, y: 0, c: 'Y' }]; }
@@ -92,6 +101,7 @@ export class GunRig {
   private pivot = new THREE.Group();
   private face = 1;
   private slide: THREE.Group;
+  private barrel = new THREE.Group();
   private mag: THREE.Group;
   private handMag: THREE.Group;
   private stovepipe: THREE.Group;
@@ -110,6 +120,8 @@ export class GunRig {
   private handT = 0;      // 손 탄창이 총으로 들어가는 진행도
   private recoil = 0;
   private lastGrip = false;
+  /** 새 판 · 새 방: 다음 그림에서 슬라이드를 움직이지 않고 제자리(열림 · 닫힘)에 둔다 */
+  private fresh = true;
   layout = { slots: [] as { x: number; y: number }[], grip: { x: 0, y: 0 } };
 
   constructor(canvas: HTMLCanvasElement) {
@@ -126,6 +138,8 @@ export class GunRig {
     frame.add(this.trig); this.trig.position.y = 0;
     frame.position.y = -7;
     this.slide = voxels(cellsOf(SLIDE), 6, { roughness: 0.4, metalness: 0.6 });
+    // 총열은 슬라이드(앞끝 x=39)보다 한 칸 짧게: 닫혔을 때 슬라이드 안에 완전히 숨는다
+    this.barrel.add(voxels(cellsOf(BARREL, 14, 2), 3, { roughness: 0.3, metalness: 0.75 }), voxels(cellsOf(ROD, 20, 5), 1, { roughness: 0.5, metalness: 0.5 }));
     this.mag = voxels(cellsOf(MAG), 3);
     this.mag.position.set(MAG_OFFSET.x, -7 - MAG_OFFSET.y, 0);
     this.handMag = voxels(cellsOf(MAG), 3);
@@ -135,7 +149,7 @@ export class GunRig {
     this.muzzle = new THREE.PointLight(0xffc56b, 0, 80, 1);
     this.muzzle.position.set(44, -3, 6);
     // 총구 화염은 모양 없이 빛만: 쏘는 순간 총을 따뜻하게 비춘다
-    this.gun.add(frame, this.mag, this.slide, this.muzzle);
+    this.gun.add(frame, this.barrel, this.mag, this.slide, this.muzzle);
     this.gun.position.set(-GUN_C.x, -GUN_C.y, 0);
     this.pivot.rotation.set(0.12, -0.42, 0); // 살짝 돌려 입체감 (가운데를 축으로)
     this.pivot.add(this.gun);
@@ -197,7 +211,7 @@ export class GunRig {
   /** 새 판 · 새 방: 애니메이션 상태를 처음으로 */
   reset() {
     this.stovepipe.visible = false; this.slideX = 0; this.slideTarget = 0; this.slideHold = 0;
-    this.magY = 0; this.magGone = false; this.handT = 0; this.recoil = 0; this.lastGrip = false;
+    this.magY = 0; this.magGone = false; this.handT = 0; this.recoil = 0; this.lastGrip = false; this.fresh = true;
     for (const f of this.flies) this.scene.remove(f.o);
     this.flies = [];
   }
@@ -209,6 +223,7 @@ export class GunRig {
   update(s: SnapMsg, aim: number, dt: number, now: number, events: readonly string[]) {
     const sc = this.pivot.scale.y;
     const fx = this.face; // 날아가는 방향도 총을 따라 뒤집는다
+    if (this.fresh) { this.fresh = false; this.slideX = this.slideTarget = s.gun.open ? SLIDE_LOCK : 0; }
     for (const e of events) {
       if (e === 'fire' || e === 'jam') {
         this.slideX = -9; this.slideTarget = 0; this.recoil = 1;
@@ -225,6 +240,9 @@ export class GunRig {
         this.fly(this.tpl.mag, at, new THREE.Vector3(-30 * fx, -60, 0), sc);
       } else if (e === 'insert') {
         this.magGone = false; this.magY = -14; this.handT = 0;
+      } else if (e === 'slide-lock') {
+        // 끝까지 밀려났다가 멈춤쇠에 걸려 조금 앞에서 멈춘다
+        this.slideX = Math.min(this.slideX, -11);
       } else if (e === 'dry' || e === 'jammed') {
         this.recoil = 0.15;
       }
@@ -232,8 +250,9 @@ export class GunRig {
     if (!s.gun.magIn && !this.magGone) this.magGone = true;
     if (s.gun.magIn && this.magGone) { this.magGone = false; this.magY = 0; }
 
-    // 슬라이드: 당긴 채 잠깐 멈췄다가 앞으로
+    // 슬라이드: 당긴 채 잠깐 멈췄다가 앞으로. 뒤로 멈춘 총(빈 탄창으로 다 쏨)이면 뒤에 머문다
     if (this.slideHold > 0) { this.slideHold -= dt; if (this.slideHold <= 0) this.slideTarget = 0; }
+    if (s.gun.open && this.slideHold <= 0) this.slideTarget = SLIDE_LOCK;
     this.slideX += (this.slideTarget - this.slideX) * Math.min(1, dt * (this.slideTarget < this.slideX ? 30 : 22));
     this.slide.position.x = this.slideX;
     // 탄창: 꽂히면 아래에서 밀려 올라온다

@@ -12,10 +12,15 @@ test('쏘면 탄창에서 다음 탄이 올라온다', () => {
   assert.equal(g.mag, MAG_SIZE - 1);
 });
 
-test('9발 쏘면 탄이 떨어지고 그 뒤는 헛방', () => {
+test('9발 쏘면 탄이 떨어지고 슬라이드가 뒤로 멈춘다 (그 뒤로는 방아쇠가 먹히지 않는다)', () => {
   const g = newGun();
-  for (let i = 0; i < MAG_SIZE + 1; i++) { ready(g); assert.equal(fire(g, NOJAM), 'fire'); }
-  ready(g); assert.equal(fire(g, NOJAM), 'dry');
+  for (let i = 0; i < MAG_SIZE + 1; i++) {
+    ready(g); assert.equal(g.open, false, `${i + 1}발째 전에는 닫혀 있다`);
+    assert.equal(fire(g, NOJAM), 'fire');
+  }
+  assert.equal(g.open, true); assert.equal(g.chamber, false); assert.equal(g.mag, 0);
+  ready(g); assert.equal(fire(g, NOJAM), 'slide-open');
+  assert.equal(g.open, true);
 });
 
 test('장전 순서: 빼기(바닥) → 쥐기 → 꽂기 → 당기기', () => {
@@ -28,9 +33,41 @@ test('장전 순서: 빼기(바닥) → 쥐기 → 꽂기 → 당기기', () => 
   ready(g); assert.equal(grab(g, 0), 'grab');
   assert.equal(g.grip, MAG_SIZE); assert.equal(g.slots[0], null);
   ready(g); assert.equal(insert(g), 'insert');
-  ready(g); assert.equal(fire(g, NOJAM), 'dry', '꽂기만 해서는 약실이 비어 있다');
+  assert.equal(g.open, true, '빼고 꽂는 동안 슬라이드는 뒤에 멈춰 있다');
+  ready(g); assert.equal(fire(g, NOJAM), 'slide-open', '꽂기만 해서는 슬라이드가 열려 있고 약실이 비어 있다');
   ready(g); assert.equal(rack(g), 'rack');
+  assert.equal(g.open, false); assert.equal(g.chamber, true); assert.equal(g.mag, MAG_SIZE - 1);
   ready(g); assert.equal(fire(g, NOJAM), 'fire');
+});
+
+test('탄창 없이 마지막 탄을 쏘면 슬라이드는 닫힌 채 헛방', () => {
+  const g = newGun();
+  eject(g);
+  ready(g); assert.equal(fire(g, NOJAM), 'fire', '약실의 한 발은 나간다');
+  assert.equal(g.open, false);
+  ready(g); assert.equal(fire(g, NOJAM), 'dry');
+});
+
+test('빈 탄창으로 슬라이드를 당기면 다시 뒤로 멈추고, 탄창 없이 당기면 닫힌다', () => {
+  const g = newGun();
+  g.mag = 0;
+  assert.equal(rack(g), 'rack-waste', '약실의 탄을 버리고');
+  assert.equal(g.open, true, '빈 탄창이라 뒤로 멈춘다');
+  ready(g); assert.equal(rack(g), 'rack');
+  assert.equal(g.open, true, '빈 탄창이 꽂힌 채로는 당겨도 다시 멈춘다');
+  ready(g); eject(g);
+  ready(g); assert.equal(rack(g), 'rack');
+  assert.equal(g.open, false, '탄창이 없으면 빈 채로 닫힌다');
+  assert.equal(g.chamber, false);
+});
+
+test('탄창의 마지막 탄이 걸린 것을 풀면 슬라이드가 뒤로 멈춘다', () => {
+  const g = newGun();
+  g.mag = 1;
+  assert.equal(fire(g, 0), 'jam');
+  assert.equal(g.mag, 0); assert.equal(g.open, false);
+  ready(g); assert.equal(rack(g), 'unjam');
+  assert.equal(g.open, true); assert.equal(g.chamber, false);
 });
 
 test('빈 칸이나 손이 찬 상태로는 쥘 수 없다', () => {
