@@ -967,11 +967,13 @@ export class RigPicture {
     }));
   }
 
+  /** 호출기에 띄울 벽시계 시각 ('23:51' 꼴. 비우면 막의 첫 시각). 화면 흐름(main.ts)이 채운다 */
+  clock = '';
   /** 호출기 화면: 막마다의 시각. 경보가 울리면 장애 등급이 깜빡인다 */
   private lcd(s: SnapMsg, now: number) {
     const { W, c } = this, X = this.pager.x + 5 + shX(5), Y = this.pager.y + 5 + shY(5);
     const hot = s.alarm === 'alarmed', on = Math.floor(now / 500) % 2 === 0;
-    const m: Mat = hot ? 'copper' : 'lcd', word = hot ? (on ? 'SEV-1' : '') : ['23:47', '03:12', '06:58'][this.act];
+    const m: Mat = hot ? 'copper' : 'lcd', word = hot ? (on ? `SEV-${3 - this.act}` : '') : this.clock || ['23:47', '03:12', '06:58'][this.act];
     for (let y = -1; y < 12; y++) for (let x = -1; x < 36; x++) c[(Y + y) * W + X + x] = S(m, y === -1 || hot ? 1 : 2);
     // 두 배로 키운 점 글씨 (가운데 글자는 폭이 좁다)
     let ox = 0;

@@ -8,6 +8,7 @@ import { Engine, type Quality } from './gfx/engine.ts';
 import { ADD, G, actorMaterial, type ActorMaterial } from './gfx/materials.ts';
 import { makeCoffee, makeMagazine, makeSiren } from './gfx/items.ts';
 import { Fx } from './gfx/fx.ts';
+import { Aim } from './gfx/aim.ts';
 import { buildRoom, type BuiltRoom } from './gfx/room/shell.ts';
 import { dressOf } from './gfx/room/dress.ts';
 import { makeFoe, makePlayer } from './gfx/chars/index.ts';
@@ -29,7 +30,7 @@ export const HUE: Record<string, string> = { bug: '#ff5d7d', npe: '#b98cff', con
 interface Actor {
   m: CharModel; kind: string; f: CharFrame; id: number;
   x: number; y: number; vx: number; vy: number;
-  seen: number; hp: number; laser: THREE.Mesh; dying: number; dir: 1 | -1; flash: number; spawn: number;
+  seen: number; hp: number; laser: Aim; dying: number; dir: 1 | -1; flash: number; spawn: number;
 }
 
 export class Scene3D {
@@ -64,7 +65,6 @@ export class Scene3D {
   private magGeo = makeMagazine(); private cupGeo = makeCoffee(); private sirenGeo = makeSiren(); private propMat: ActorMaterial = actorMaterial('#f9e2af'); private propDim: ActorMaterial = actorMaterial('#f9e2af');
   private props = new Map<string, { m: THREE.Mesh; fade: number; ring: THREE.Mesh }>();
   private sirens = new Map<string, { m: THREE.Mesh; lamp: THREE.Mesh; mat: THREE.MeshBasicMaterial }>();
-  private laserGeo = new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0);
   private ringGeo = new THREE.PlaneGeometry(1, 1);
   private dotTex = softDot();
 
@@ -206,17 +206,12 @@ export class Scene3D {
       u.uGhost.value = 1 - vis; u.uFade.value = Math.min(a.spawn, GHOST + (1 - GHOST) * vis) * e.fade; u.uDissolve.value = e.fade < 1 ? 0.75 * (1 - e.fade) : 0; u.uFlash.value.set(1, 1, 1, a.flash * 0.85);
       (a.m.root.children[0] as THREE.Mesh).castShadow = vis > 0.6;
       b.baker.probe(x, -y + d.h * 0.5, 0, this.lit, u.uCube.value); u.uRim.value.set(mood.rim).multiplyScalar(mood.rimPower * (0.45 + 0.55 * this.lit));
-      // 조준선: 쏘기 전에 빨갛게 보인다. 쏘기 직전일수록 또렷하다
-      a.laser.visible = e.aim !== null;
-      if (e.aim !== null) {
-        const from = a.m.muzzle(this.tmp).setZ(0), len = this.rayLen(from.x, -from.y, e.aim), w = d.boss ? PX * 2 : PX;
-        a.laser.position.copy(from).setZ(from.z + 1); a.laser.rotation.z = -e.aim; a.laser.scale.set(len, w, 1);
-        (a.laser.material as THREE.MeshBasicMaterial).opacity = (0.55 + 0.25 * Math.sin(now / 45)) * (0.45 + 0.55 * vis);
-      }
+      if (e.aim === null) a.laser.group.visible = false;
+      else { const from = a.m.muzzle(this.tmp).setZ(0); a.laser.update(from, e.aim, e.wind, vis, now, q => this.rayLen(from.x, -from.y, q)); }
     }
     for (const [id, a] of this.actors) if (!seen.has(id)) {
       const D = DIE_TIME[a.kind] ?? DIE;
-      if (a.dying === 0) { a.dir = this.last.x < a.x ? 1 : -1; const d = ENEMY[a.kind as keyof typeof ENEMY]; this.fx.burst(a.x, -a.y, d.w * 1.6, d.h, HUE[a.kind] ?? '#ffffff', a.dir, a.kind === 'monolith' ? 40 : d.boss ? 160 : 42); a.laser.visible = false; a.flash = 1; if (!ev.includes('boss-down')) this.shake = Math.max(this.shake, 4); }
+      if (a.dying === 0) { a.dir = this.last.x < a.x ? 1 : -1; const d = ENEMY[a.kind as keyof typeof ENEMY]; this.fx.burst(a.x, -a.y, d.w * 1.6, d.h, HUE[a.kind] ?? '#ffffff', a.dir, a.kind === 'monolith' ? 40 : d.boss ? 160 : 42); a.laser.group.visible = false; a.flash = 1; if (!ev.includes('boss-down')) this.shake = Math.max(this.shake, 4); }
       a.dying += gdt / D; a.flash = Math.max(0, a.flash - dt * 9);
       if (a.dying >= 1) { this.drop(a); this.actors.delete(id); continue; }
       a.m.die(a.dying, a.dir, gdt, this.time);
@@ -225,11 +220,11 @@ export class Scene3D {
   }
   private spawn(e: EnemyView): Actor {
     const m = makeFoe(e.kind); m.mat.u.uEdge.value.set(HUE[e.kind] ?? '#89dceb');
-    const laser = new THREE.Mesh(this.laserGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 0.35, 0.6), transparent: true, opacity: 0.6, depthWrite: false, ...ADD })); laser.visible = false; laser.renderOrder = 5;
-    this.dyn.add(m.root, laser);
+    const laser = new Aim(ENEMY[e.kind]);
+    this.dyn.add(m.root, laser.group);
     return { m, kind: e.kind, id: e.id, f: { ...IDLE_FRAME, face: e.dir }, x: e.x, y: e.y, vx: 0, vy: 0, seen: e.seen ? 1 : 0, hp: e.hp, laser, dying: 0, dir: 1, flash: 0, spawn: 0 };
   }
-  private drop(a: Actor) { this.dyn.remove(a.m.root, a.laser); (a.laser.material as THREE.Material).dispose(); a.m.dispose(); }
+  private drop(a: Actor) { this.dyn.remove(a.m.root, a.laser.group); a.laser.dispose(); a.m.dispose(); }
 
   private drawBullets(s: SnapMsg, t: number) {
     const ahead = t * TICK * (s.slowmo ? SLOWMO.world : 1); let n = 0, k = 0;
