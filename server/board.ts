@@ -8,7 +8,7 @@ import type { Best, Bests, RunStore } from './store.ts';
 
 /** 메모리에 두는 사람 수 */
 export const KEEP = 10_000;
-/** 이보다 오래된 사본은 주면서 뒤에서 다시 읽는다 (SQL 로 가린 것이 이만큼 뒤에 반영된다) */
+/** 이보다 오래된 사본은 주면서 뒤에서 다시 읽는다 (SQL 로 가린 것은 이만큼 지난 뒤 누가 한 번 연 다음부터 보인다) */
 export const FRESH_MS = 5 * 60_000;
 /** 읽지 못했으면 이만큼은 다시 두드리지 않는다 */
 export const COOL_MS = 5_000;
@@ -17,7 +17,7 @@ const AROUND = 2;
 
 /**
  * 브라우저가 만든 열쇠(X-Player) → DB 에 적는 임자. 모양이 틀리면 없는 것으로 친다 (완주 저장은 그대로 된다).
- * SESSION_SECRET 을 섞지 않는다: 그 값이 바뀌면 모두가 자기 줄을 잃는다. 열쇠가 무작위 128비트라 해시만으로 되돌릴 수 없다
+ * SESSION_SECRET 을 섞지 않는다: 그 값이 바뀌면 모두가 자기 줄을 잃는다. 열쇠가 추측할 수 없는 128비트 이상이라 해시만으로 되돌릴 수 없다
  */
 export const playerId = (key: unknown): string | null =>
   typeof key === 'string' && /^[A-Za-z0-9_-]{22,64}$/.test(key) ? createHash('sha256').update(`hotfix-reload/player/${key}`).digest('base64url').slice(0, 22) : null;

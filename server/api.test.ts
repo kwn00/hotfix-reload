@@ -52,6 +52,42 @@ test('순위를 세지 못해도 저장은 된 것이고, 낡은 순위를 이�
   try { await s.finish(tokenFor(W.seed), W.log, { key }); down = true; const r = await s.finish(tokenFor(Q.seed), Q.log, { key }); assert.deepEqual([r.status, r.body.saved, r.body.board], [200, true, null]); assert.equal((await s.board(key)).body.me.record, W.result.record); } finally { s.close(); }
 });
 
+test('저장은 됐는데 답만 끊겼거나 다른 서버가 저장한 판을 다시 올리면, 그 판이 든 순위를 준다', async t => {
+  quiet(t); let cut = false; class Lost extends MemoryStore { override async complete(...a: Parameters<MemoryStore['complete']>) { const ok = await super.complete(...a); if (cut) throw new Error('COMMIT 의 답이 끊김'); return ok; } }
+  const st = new Lost(), s = await serveApi(st), key = newKey(), token = tokenFor(Q.seed);
+  try {
+    await s.finish(tokenFor(W.seed), W.log, { key, ip: '2.2.2.2' }); assert.equal((await s.board(key)).body.me.record, W.result.record); cut = true;
+    const lost = await s.finish(token, Q.log, { key }); assert.deepEqual([lost.body.saved, lost.body.board], [false, null]);
+    const r = await s.finish(token, Q.log, { key }), best = Math.min(W.result.record, Q.result.record); assert.deepEqual([r.body.saved, r.body.board.me.place, r.body.board.me.record], [true, 1, best]); assert.ok(Q.result.record === best, '새 판이 더 빠르다'); assert.equal((await s.board(key)).body.me.record, best);
+  } finally { s.close(); }
+});
+
+test('검증은 차례로 하고 끝난 자리는 비운다: 넷까지 기다리고, 넘치면 다시 올려 달라고 하고, 그 뒤로도 계속 받는다', async () => {
+  const s = await serveApi(new MemoryStore());
+  try {
+    const all = await Promise.all(Array.from({ length: 9 }, (_, i) => s.finish(tokenFor(W.seed), W.log, { ip: `7.7.7.${i}` }))); assert.deepEqual([...new Set(all.map(r => r.status))].sort(), [200, 503]); assert.ok(all.filter(r => r.status === 200).length >= 4);
+    for (let i = 0; i < 6; i++) assert.equal((await s.finish(tokenFor(W.seed), W.log, { ip: `7.7.8.${i}` })).status, 200);
+  } finally { s.close(); }
+});
+
+test('큰 본문을 여럿이 붙들고 있어도 받아 두는 합에는 한도가 있고, 놓으면 풀린다', async () => {
+  const s = await serveApi(new MemoryStore(), { maxHeld: 300_000 }), held = Array.from({ length: 4 }, (_, i) => hold(s.port, tokenFor(W.seed), `9.9.8.${i}`, 90_000));
+  try {
+    await new Promise(r => setTimeout(r, 150)); assert.equal(held.filter(h => /^HTTP\/1\.1 503 /.test(h.text())).length, 1, '넘친 하나만'); for (const h of held) h.drop(); await new Promise(r => setTimeout(r, 50));
+    const again = Array.from({ length: 3 }, (_, i) => hold(s.port, tokenFor(W.seed), `9.9.7.${i}`, 90_000)); await new Promise(r => setTimeout(r, 150)); assert.ok(again.every(h => h.text() === ''), '모두 놓으면 다시 셋을 받는다'); for (const h of again) h.drop();
+  } finally { for (const h of held) h.drop(); s.close(); }
+});
+
+test('이름은 보낸 차례대로 적는다: 늦게 적히던 앞의 이름이 새 이름을 덮지 않고, 앞의 것이 실패해도 다음 것은 된다', async t => {
+  quiet(t); const go: ((e?: Error) => void)[] = []; class Slow extends MemoryStore { override async rename(...a: Parameters<MemoryStore['rename']>) { if (a[1] === '오타' || a[1] === '고장') await new Promise<void>((ok, no) => go.push(e => (e ? no(e) : ok()))); return super.rename(...a); } }
+  const st = new Slow(), s = await serveApi(st), key = newKey(), other = newKey(), wait = () => new Promise(r => setTimeout(r, 40));
+  try {
+    await s.finish(tokenFor(W.seed), W.log, { key }); await s.finish(tokenFor(Q.seed), Q.log, { key: other });
+    const a = s.name(key, '오타'); await wait(); const b = s.name(key, '푸딩'); await wait(); assert.equal((await s.name(other, '젤리')).body.me.name, '젤리', '남은 기다리지 않는다'); go[0](); assert.equal((await a).status, 200); assert.equal((await b).body.me.name, '푸딩'); assert.equal((await s.board(key)).body.me.name, '푸딩');
+    const c = s.name(key, '고장'); await wait(); const d = s.name(key, null); await wait(); go[1](new Error('down')); assert.equal((await c).status, 503); assert.equal((await d).body.me.name, null);
+  } finally { s.close(); }
+});
+
 test('본문을 천천히 보내는 요청은 남을 막지 못하고, 제때 다 보내지 못하면 다시 올려 달라고 한다', async () => {
   const s = await serveApi(new MemoryStore(), { bodyMs: 400 }), held = Array.from({ length: 8 }, (_, i) => hold(s.port, tokenFor(W.seed), `9.9.9.${i}`));
   try {

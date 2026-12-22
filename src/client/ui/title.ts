@@ -24,7 +24,7 @@ export class Title {
   private moreBtn: HTMLButtonElement;
   private resume = item('이어서 복구', () => this.on.resume(), { note: '', cls: 'resume' }); private news = item('새 소식', () => this.on.news(), { note: '' });
   private story = item('이야기', () => this.on.story(), { note: '' }); private replay = item('첫 장면 다시 보기', () => this.on.replay());
-  private bestEl = el('b.best'); private bestBox = el('div.bestbox', sprite(ICON.clock, 2), el('div', el('span.lab', '가장 빠른 복구'), this.bestEl)); private last = el('p.lastrep');
+  private bestEl = el('b.best'); private bestBox = el('div.bestbox', sprite(ICON.clock, 2), el('div', el('span.lab', '내 가장 빠른 복구'), this.bestEl)); private last = el('p.lastrep');
   private lastBtn = button('지난 보고서 보기', () => this.on.last(), 'small');
   private server = el('p.server', el('i.lamp'), el('span')); private status = el('p.tstatus'); private retry = button('다시 올리기', () => this.on.retry(), 'small');
   private pendText = el('span'); private pend = el('div.pend.hidden', this.pendText, this.retry); private col = el('div.tcol');
@@ -93,7 +93,10 @@ export class Title {
     text(this.story.querySelector<HTMLElement>('.ml')!, on ? '이야기 끄기' : '이야기 켜기'); text(this.story.querySelector<HTMLElement>('.mn')!, on ? '' : '지금은 꺼져 있어요');
   }
   setServer(s: ServerState) { this.server.className = `server ${s}`; text(this.server.querySelector('span')!, SERVER[s]); }
-  say(t: string) { const on = !!t; text(this.status, t); if (this.status.classList.contains('hidden') === on) { show(this.status, on); this.fit(); } }
+  say(t: string) {
+    const on = !!t; text(this.status, t); if (this.status.classList.contains('hidden') === on) { show(this.status, on); this.fit(); }
+    if (on) this.status.scrollIntoView({ block: 'nearest' }); // 낮은 창에서는 칸이 스크롤된다: 누른 것의 답이 아래에 숨지 않게
+  }
   busy(on: boolean) { this.start.disabled = on; this.resume.disabled = on; }
   frame(dt: number, still: boolean) {
     this.t += dt;

@@ -22,5 +22,5 @@ export function shapeName(raw: unknown): NameShape {
   if (name.length > NAME_MAX) return { ok: false, why: 'long' };
   return SOLID.test(name) ? { ok: true, name } : { ok: false, why: 'chars' };
 }
-/** 같은 이름인지 견줄 때의 모양 (대소문자 · 빈칸은 같은 것으로 본다) */
-export const sameKey = (name: string): string => name.toLowerCase().replace(/ /g, '');
+/** 같은 이름인지 견줄 때의 모양: 대소문자 · 빈칸은 같은 것으로 보고, 게임 글꼴(갈무리)에서 똑같아 보이는 0 과 O · l 과 I 도 하나로 본다 (1 은 다르게 보인다) */
+export const sameKey = (name: string): string => name.toLowerCase().replace(/ /g, '').replace(/0/g, 'o').replace(/l/g, 'i');

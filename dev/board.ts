@@ -1,5 +1,5 @@
 // 개발용: 순위 창 · 이름 창을 가짜 데이터로 상태마다 본다 (게임에는 들어가지 않는다. 여기 이름 · 기록은 모두 지어낸 것이다).
-// /dev/board.html?state=full&focus=me      state = 아래 STATES 의 이름. focus = top · me. cleared=1 이면 끝까지 깬 사람, best = 브라우저의 최고 기록(ms), unsaved=1
+// /dev/board.html?state=full&focus=me      state = 아래 STATES 의 이름. focus = top · me. cleared=1 이면 끝까지 깬 사람, old = 순위가 생기기 전의 최고 기록(ms), unsaved=1
 // /dev/board.html?sign=new                 sign = new(처음 적기) · old(바꾸기) · hidden(가려짐) · refused(거절됨). name = 답: ok · kept · bad · busy (기본 ok), wait = 답까지의 시간(ms)
 import type { Board, BoardMe, BoardRow } from '../src/shared/board.ts';
 import { shapeName } from '../src/shared/names.ts';
@@ -59,6 +59,6 @@ const SIGN: Record<string, () => { mine: MyName; me: BoardMe | null }> = {
 void document.fonts.ready.then(() => {
   const sign = q.get('sign'), view = sign
     ? { dlg: openSign({ ...SIGN[sign](), put: fake.putName, onName: r => said.push(`name:${r.kind}`), onClose: () => said.push('close') }), reload() {} }
-    : openBoard({ focus: q.get('focus') === 'me' ? 'me' : 'top', best: num('best', 0), cleared: q.get('cleared') === '1', unsaved: q.has('unsaved'), onName: () => said.push('onName'), onClose: () => said.push('close') }, fake);
+    : openBoard({ focus: q.get('focus') === 'me' ? 'me' : 'top', old: num('old', 0), cleared: q.get('cleared') === '1', unsaved: q.has('unsaved'), onName: () => said.push('onName'), onClose: () => said.push('close') }, fake);
   Object.assign(window, { __ready: true, __view: view, __calls: calls, __said: said, __state: (s: string) => { state = s; }, __states: Object.keys(STATES) });
 });

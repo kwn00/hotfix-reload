@@ -15,6 +15,8 @@ test('안 되는 이름은 까닭을 알려 준다', () => {
   for (const n of ['가나다라마바사아자차카', 'abcdefghijk', 'x'.repeat(5000)]) no(n, 'long');
   for (const n of ['...', '!?', 'аdmin', 'ａｄｍｉｎ', '😀', '가\u3164', '\u2800', 'a\u0301\u0301b', '(2)', '<b>', '#7K2', '가\ud800', null, 3, {}]) no(n, 'chars');
 });
-test('같은 이름: 대소문자와 빈칸만 다른 것은 같은 이름으로 본다', () => {
+test('같은 이름: 대소문자 · 빈칸만 다르거나 똑같아 보이는 것은 같은 이름으로 본다', () => {
   assert.equal(sameKey('Pud ding'), sameKey('pudding')); assert.notEqual(sameKey('푸딩'), sameKey('푸딩2'));
+  // 게임 글꼴에서 똑같아 보이는 것. 1 은 l · I 와 다르게 보여 남겨 둔다
+  assert.equal(sameKey('kwn00'), sameKey('kwnOO')); assert.equal(sameKey('Bill'), sameKey('BiII')); assert.notEqual(sameKey('Kim1'), sameKey('Kimi'));
 });

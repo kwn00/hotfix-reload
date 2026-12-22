@@ -4,7 +4,7 @@ import { fmtExact } from '../format.ts';
 import { BOARD, fill, type Verify } from '../story/index.ts';
 import { button } from './dialog.ts';
 import { el, show, text } from './dom.ts';
-import { penName, type MyName } from './ranks.ts';
+import { penName, unsent, type MyName } from './ranks.ts';
 import type { Rank } from './verdict.ts';
 
 const X = BOARD.box, N = BOARD.note;
@@ -19,7 +19,7 @@ export function boxText({ rank, naming, mine }: Placed, verify: Verify, record: 
   if (rank.state === 'unsaved') return only(X.unsaved); if (me?.hidden === 'all') return only(X.out);
   // '적어 뒀어요'는 저장된 완주가 있는데도 이름이 서버에 닿지 못했을 때만: 확인을 받는 중이면 이어서 저절로 간다
   const hidden = me?.hidden === 'name', name = hidden ? null : penName(mine, me), act = mine.refused ? X.again : name === null && !hidden ? BOARD.buttons.sign : X.change;
-  const note = mine.refused ? N.refused : mine.waiting && !naming && (me || rank.state === 'later') ? N.kept : hidden ? N.name : '', who = { name, dup: name !== null && name === me?.name ? me.dup : undefined, act, note };
+  const late = !naming && (me || rank.state === 'later') ? unsent(mine, me) : null, note = mine.refused ? N.refused : late ? N[late] : hidden ? N.name : '', who = { name, dup: name !== null && name === me?.name ? me.dup : undefined, act, note };
   if (rank.state === 'wait') return { big: '', side: [verify === 'ok' ? BOARD.state.loading : X.wait], ...who };
   if (rank.state === 'later') return { big: '', side: [X.later], ...who };
   if (!me || me.place === null) return { big: '', side: [], ...who };

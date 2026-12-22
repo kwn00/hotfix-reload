@@ -5,7 +5,7 @@ import { fmtExact, fmtRecord, josa } from '../format.ts';
 import { BOARD, COFFEE, coffee, dateText, fill } from '../story/index.ts';
 import { button, Dialog } from './dialog.ts';
 import { beep, el, show, text } from './dom.ts';
-import type { MyName } from './ranks.ts';
+import { unsent, type MyName } from './ranks.ts';
 import { openSign } from './signbox.ts';
 import { sprite, type Rows } from './sprites.ts';
 
@@ -14,8 +14,8 @@ export type Ranks = Pick<typeof import('./ranks.ts'), 'fetchBoard' | 'serverUp' 
 export interface BoardOpts {
   /** 처음 고를 줄: 1위(타이틀에서) 또는 내 줄(보고서에서. 내 줄이 없으면 1위) */
   focus: 'top' | 'me';
-  /** 이 브라우저의 가장 빠른 기록(ms, store.ts 의 best()). 없으면 0 */
-  best: number;
+  /** 순위가 생기기 전에 확인받은 이 브라우저의 최고 기록(ms, store.ts 의 bestBefore()). 없으면 0 */
+  old: number;
   /** 한 번 끝까지 깼는가 */
   cleared: boolean;
   /** 아직 서버에 저장하지 못한 완주 기록이 있는가 */
@@ -59,11 +59,11 @@ export function compare(r: BoardRow, b: Board): Bit[] {
   return bits;
 }
 /** 표 아래에서 나에게 하는 말 하나. 여럿이면 가장 중요한 것만 (낮은 창에서 표가 줄지 않게) */
-export function noteFor(me: BoardMe | null, mine: MyName, best: number, unsaved: boolean): string {
+export function noteFor(me: BoardMe | null, mine: MyName, old: number, unsaved: boolean): string {
   if (me?.hidden === 'all') return fill(N.all, { record: fmtExact(me.record) });
-  if (me && mine.refused) return N.refused; if (me && mine.waiting) return N.kept; if (me?.hidden === 'name') return N.name;
+  const late = me && unsent(mine, me); if (me && mine.refused) return N.refused; if (late) return N[late]; if (me?.hidden === 'name') return N.name;
   if (unsaved) return N.unsaved;
-  return best > 0 && (!me || best < me.record) ? josa(fill(N.old, { best: fmtRecord(best) })) : '';
+  return old > 0 && (!me || old < me.record) ? josa(fill(N.old, { best: fmtRecord(old) })) : '';
 }
 export const beforeText = (b: Board['before']) => (b ? josa(fill(b.count === 1 ? N.before1 : N.before, { count: b.count, best: fmtExact(b.best) })) : '');
 /** 새로 가져온 표에서 고르고 있던 줄을 찾는다 (줄의 임자는 서버가 알려 주지 않는다): 나 → 똑같은 줄 → 이름이 같은 줄 → 같은 자리 */
@@ -107,7 +107,7 @@ export function openBoard(o: BoardOpts, data: Ranks): BoardView {
     text(line2, fill(T.more, { coffee: coffee(r.record)[0], kills: r.kills, date: dateText(new Date(`${r.day}T00:00`)) }));
   };
   const notes = () => {
-    text(before, beforeText(board?.before ?? null)); text(note, stale ? N.stale : board ? noteFor(board.me, data.myName(), o.best, !!o.unsaved) : ''); show(before, !!before.textContent); show(note, !!note.textContent);
+    text(before, beforeText(board?.before ?? null)); text(note, stale ? N.stale : board ? noteFor(board.me, data.myName(), o.old, !!o.unsaved) : ''); show(before, !!before.textContent); show(note, !!note.textContent);
     const me = board?.me ?? null; show(sign, !!me && me.hidden !== 'all'); text(sign, data.myName().name ?? me?.name ? B.rename : B.sign); show(retry, stale);
   };
   /** 표 대신 보이는 글. big 이 비면 틀만 (금방 오면 글이 번쩍이지 않게) */

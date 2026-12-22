@@ -32,15 +32,17 @@ test('고른 줄: 100위 밖이면 바로 위는 내 둘레에서만 찾는다',
 });
 
 test('한 줄 알림: 가장 중요한 것 하나만', () => {
-  const say = (m: BoardMe | null, o: { mine?: Partial<MyName>; best?: number; unsaved?: boolean } = {}) => noteFor(m, { ...calm, ...o.mine }, o.best ?? 0, !!o.unsaved);
-  assert.equal(say(me(), { best: 400_000 }), ''); assert.equal(say(null), ''); assert.match(say(me(), { best: 300_000 }), /^가장 빠른 복구 5:00\.0 은 순위가 생기기 전/); assert.match(say(null, { best: 300_200 }), /5:00\.2 는/);
-  assert.match(say(me(), { best: 300_000, unsaved: true }), /아직 서버에 올리지 못한/); // 까닭이 다를 수 있을 때는 '순위가 생기기 전' 이라고 하지 않는다
-  assert.match(say(me({ hidden: 'all', place: null }), { mine: { waiting: true }, best: 1 }), /^내 기록 6:40\.00 · .*순위에서 뺐어요/); assert.match(say(me({ hidden: 'name' })), /이름을 가렸어요/);
-  assert.match(say(me({ hidden: 'name' }), { mine: { waiting: true } }), /적어 뒀어요/); assert.match(say(me(), { mine: { refused: 'bad' } }), /쓸 수 없어요/); assert.equal(say(null, { mine: { waiting: true } }), '');
+  const say = (m: BoardMe | null, o: { mine?: Partial<MyName>; old?: number; unsaved?: boolean } = {}) => noteFor(m, { ...calm, ...o.mine }, o.old ?? 0, !!o.unsaved);
+  assert.equal(say(me(), { old: 400_000 }), ''); assert.equal(say(null), ''); assert.match(say(me(), { old: 300_000 }), /^내 가장 빠른 복구 5:00\.0은 순위가 생기기 전/); assert.match(say(null, { old: 300_200 }), /5:00\.2는/);
+  assert.match(say(me(), { old: 300_000, unsaved: true }), /아직 서버에 올리지 못한/); // 까닭이 다를 수 있을 때는 '순위가 생기기 전' 이라고 하지 않는다
+  assert.match(say(me({ hidden: 'all', place: null }), { mine: { waiting: true }, old: 1 }), /^내 기록 6:40\.00 · .*순위에서 뺐어요/); assert.match(say(me({ hidden: 'name' })), /이름을 가렸어요/);
+  assert.match(say(me({ hidden: 'name' }), { mine: { name: '푸딩', waiting: true } }), /적어 뒀어요/);
+  // 뺀 이름이 서버에 아직 닿지 못함: 순위에 이름이 보일 때만 말한다
+  assert.equal(say(me({ name: '홍길동' }), { mine: { waiting: true } }), '순위에는 아직 이름이 보여요. 서버에 닿으면 뺄게요.'); assert.equal(say(me(), { mine: { waiting: true } }), ''); assert.match(say(me({ hidden: 'name' }), { mine: { waiting: true } }), /이름을 가렸어요/); assert.match(say(me(), { mine: { refused: 'bad' } }), /쓸 수 없어요/); assert.equal(say(null, { mine: { waiting: true } }), '');
 });
 
 test('순위가 생기기 전의 판: 수와 가장 빠른 기록', () => {
-  assert.equal(beforeText(null), ''); assert.match(beforeText({ count: 3, best: 300_120 }), /판 3개는 .*그중 가장 빠른 판은 5:00\.12 예요\.$/); assert.match(beforeText({ count: 1, best: 300_100 }), /판 1개는 .*그 판은 5:00\.10 이에요\.$/);
+  assert.equal(beforeText(null), ''); assert.match(beforeText({ count: 3, best: 300_120 }), /판 3개는 .*그중 가장 빠른 판은 5:00\.12예요\.$/); assert.match(beforeText({ count: 1, best: 300_100 }), /판 1개는 .*그 판은 5:00\.10이에요\.$/);
 });
 
 test('새로 가져온 표에서도 고르던 사람을 따라간다', () => {
@@ -57,9 +59,10 @@ test('보고서의 순위 상자: 때마다 한 가지만 말하고, 순위가 �
   assert.equal(box('none', { verify: 'offline' }), null); assert.equal(box('none', { verify: 'failed' }), null); assert.equal(box('none', { verify: 'checking' }), null); assert.equal(box('none'), 'null [이름 적기]'); // 지난 보고서: 이름만
   assert.equal(box('wait', { verify: 'checking' }), '확인이 끝나면 순위가 나와요 | null [이름 적기]'); assert.equal(box('wait', { mine: { name: '푸딩', waiting: true } }), '순위를 가져오는 중… | 푸딩 [바꾸기]');
   assert.equal(box('ok', { me: me({ place: 12 }) }), '12위 | 87명 가운데 | null [이름 적기]'); assert.equal(box('ok', { me: me({ place: 1, name: '푸딩', dup: 2 }), mine: { name: '푸딩' } }), '1위 | 87명 가운데/지금 가장 빨라요 | 푸딩(2) [바꾸기]');
-  assert.equal(box('ok', { me: me({ place: 1, record: 390_120 }) }), '1위 | 내 가장 빠른 기록 6:30.12 의 순위예요 | null [이름 적기]'); // 이번 판의 순위인 척하지 않는다
+  assert.equal(box('ok', { me: me({ place: 1, record: 390_120 }) }), '1위 | 내 가장 빠른 기록 6:30.12의 순위예요 | null [이름 적기]'); // 이번 판의 순위인 척하지 않는다
   assert.equal(box('later', { mine: { name: '푸딩', waiting: true } }), '순위는 잠시 뒤에 볼 수 있어요 | 푸딩 [바꾸기] | 이름은 적어 뒀어요. 서버에 닿으면 순위에도 올릴게요.');
   assert.equal(box('ok', { me: me(), mine: { name: '푸딩', waiting: true }, naming: true }), '2위 | 87명 가운데 | 푸딩 [바꾸기]'); assert.match(box('ok', { me: me(), mine: { name: '푸딩', waiting: true } })!, /적어 뒀어요/);
+  assert.equal(box('ok', { me: me({ name: '홍길동' }), mine: { waiting: true } }), '2위 | 87명 가운데 | null [이름 적기] | 순위에는 아직 이름이 보여요. 서버에 닿으면 뺄게요.'); assert.equal(box('later', { mine: { waiting: true } }), '순위는 잠시 뒤에 볼 수 있어요 | null [이름 적기]');
   assert.equal(box('ok', { me: me({ name: '앞' }), mine: { name: '욕', refused: 'bad' } }), '2위 | 87명 가운데 | 앞 [다시 적기] | 적어 둔 이름은 쓸 수 없어요. 다른 이름을 적어 주세요.');
   assert.equal(box('ok', { me: me({ hidden: 'name' }), mine: { name: '푸딩' } }), '2위 | 87명 가운데 | null [바꾸기] | 운영하는 사람이 이름을 가렸어요. 다른 이름을 적을 수 있어요.');
   assert.equal(box('ok', { me: me({ hidden: 'all', place: null }) }), '운영하는 사람이 이 기록을 순위에서 뺐어요.'); assert.equal(box('unsaved', { verify: 'ok-unsaved' }), '서버에 저장하지 못해 순위에는 없어요');

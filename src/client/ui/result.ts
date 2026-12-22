@@ -10,7 +10,7 @@ import { faceOf } from './sprites.ts';
 export interface ResultActs { again(): void; board(): void; codex(): void; home(): void; retry(): void; cookie(): void; name(): void }
 const B = REPORT.buttons;
 const VERIFY: Record<Verify, string> = {
-  checking: '서버가 기록을 처음부터 다시 돌려 보고 있어요', ok: '확인된 기록이에요', 'ok-unsaved': '확인된 기록이에요 (서버에 저장하지는 못했어요)', failed: '서버가 기록을 확인하지 못했어요', offline: '기록 없이 한 판이라 남지 않아요'
+  checking: '서버가 기록을 다시 돌려 보고 있어요', ok: '확인된 기록이에요', 'ok-unsaved': '확인된 기록이에요 (서버에 저장하지는 못했어요)', failed: '서버가 기록을 확인하지 못했어요', offline: '기록 없이 한 판이라 남지 않아요'
 };
 
 /** 이만큼(초) Enter · Space · Esc 를 쉬어야 단추가 듣는다: 결말의 글을 넘기던 손이 보고서까지 넘기지 않게 */
@@ -19,10 +19,12 @@ export interface Shown extends Placed { best: readonly number[]; cookie: boolean
 
 export class Result {
   readonly root = el('div.result.hidden');
-  private paper = el('div.paper'); private big = el('div.bigtime'); private isBest = el('p.newbest', '가장 빠른 복구!'); private acts = el('div.acts');
+  private paper = el('div.paper'); private big = el('div.bigtime'); private isBest = el('p.newbest', '내 가장 빠른 복구!'); private acts = el('div.acts');
   private state = el('p.vstate', el('i.lamp'), el('span')); private why = el('p.dim.why');
   private box = new RankBox(() => this.on.name()); private retry = button(B.retry, () => this.on.retry()); private cookie = button(B.cookie, () => this.on.cookie()); private again: HTMLButtonElement;
   private lines: HTMLElement[] = []; private n = 0; private t = 0; private late: HTMLElement[] = []; private marks: HTMLElement[] = []; private hush = 0; private fresh = 0;
+  /** 확인받는 중에 편 보고서: '내 가장 빠른 복구!' 의 자리를 끝까지 비워 둔다. 답이 왔을 때 아래 단추가 밀리면 잘못 누른다 */
+  private slot = false;
 
   constructor(private on: ResultActs) {
     const two = (...b: HTMLElement[]) => { const r = el('div.two', ...b); r.dataset.row = '1'; return r; }; this.again = button(B.again, () => on.again(), 'go');
@@ -55,7 +57,7 @@ export class Result {
 
   /** all = 처음부터 다 찍힌 채로 (지난 보고서를 다시 볼 때) */
   open(sum: RunSummary, r: Report, verify: Verify, o: Shown, all = false) {
-    show(this.root, true); this.update(sum, r, verify, o, false); this.lines = Array.from(this.paper.querySelectorAll<HTMLElement>('[data-l]'));
+    show(this.root, true); this.slot = verify === 'checking'; this.update(sum, r, verify, o, false); this.lines = Array.from(this.paper.querySelectorAll<HTMLElement>('[data-l]'));
     this.late = Array.from(this.paper.querySelectorAll<HTMLElement>('[data-late]'));
     for (const e of [...this.lines, ...this.late]) e.classList.add('wait'); this.n = 0; this.t = -0.4; this.paper.scrollTop = 0; this.hush = this.fresh = CALM;
     if (all) { for (const e of [...this.lines, ...this.late]) e.classList.remove('wait'); this.n = this.lines.length; }
@@ -70,7 +72,7 @@ export class Result {
     if (keep) { const hold = el('div', ...next); of([hold], '[data-l], [data-late]').forEach((e, i) => { const old = this.marks[i]; if (old && old.textContent !== e.textContent) { e.classList.toggle('wait', old.classList.contains('wait')); old.replaceWith(e); } }); }
     else this.paper.replaceChildren(...next);
     this.marks = of([this.paper], '[data-l], [data-late]'); this.lines = of([this.paper], '[data-l]'); this.late = of([this.paper], '[data-late]');
-    text(this.big, fmtRecord(sum.record)); show(this.isBest, o.newBest);
+    text(this.big, fmtRecord(sum.record)); show(this.isBest, o.newBest || this.slot); this.isBest.classList.toggle('off', !o.newBest);
     const mine = actTimes(sum.splits), best = actTimes(o.best);
     this.acts.replaceChildren(
       ...mine.map(

@@ -38,7 +38,7 @@ import { SceneView } from './ui/sceneview.ts';
 import { openSettings } from './ui/settingsview.ts';
 import { openSign } from './ui/signbox.ts';
 import { installCursors } from './ui/sprites.ts';
-import { best, claimRun, get, getJson, K, NameSet, ownsRun, pendings, set } from './ui/store.ts';
+import { bestBefore, claimRun, get, getJson, K, NameSet, ownsRun, pendings, set } from './ui/store.ts';
 import { Title, type TitleState } from './ui/title.ts';
 import { lastReport, lateText, placeText, sending, sendLeft, Verdict, type Filed } from './ui/verdict.ts';
 import { Wait } from './ui/wait.ts';
@@ -122,7 +122,8 @@ const wakeUp = () => void wake(s => title.setServer(s)).then(catchUp);
 function fresh(open: () => void, cancel?: () => void) {
   const s = saved(); if (!s) { open(); return; }
   ask('하던 판이 있어요', [`${s.room} · ${fmtRecord(s.record)}`, '새로 시작하면 하던 판은 지워져요.'], [
-    { label: '이어서 하기', on: () => { if (mode !== 'title') toTitle(); void resumeRun(s); }, go: true }, { label: '새로 시작', on: open },
+    // 이 창을 띄워 둔 사이에 다른 탭이 더 나아갔을 수 있다: 누른 때의 것을 다시 읽는다 (옛것으로 이어서 하면 그사이의 진행과 벌점이 지워진다)
+    { label: '이어서 하기', on: () => { if (mode !== 'title') toTitle(); const now = saved(); if (now) void resumeRun(now); }, go: true }, { label: '새로 시작', on: open },
   ], cancel);
 }
 /** 처음 온 사람에게는 장전 연습을 한 번 권한다 */
@@ -228,11 +229,11 @@ const roof = () => { roomClock.hide(); backdrop.open(hhmm(verdict!.sum.record));
 const extra = (v: Filed): Shown => ({ rank: v.rank, naming: v.naming, mine: ranks.myName(), best: v.before, cookie: !!get(K.cookie) && COOKIES.length > 0, why: v.why, newBest: v.newBest, canRetry: v.canRetry });
 /** 보고서를 편다: 방금 끝난 판, 또는 타이틀에서 다시 보는 지난 판(again) */
 function openReport(v: Filed, again = false) {
-  verdict = v; missed = null; roof(); go('result'); result.open(v.sum, v.report(), v.verify, extra(v), again); told = placeText(v.rank.me); say(`장애 보고서. 복구 시간 ${fmtRecord(v.sum.record)}.${told}`);
+  verdict = v; missed = null; roof(); go('result'); result.open(v.sum, v.report(), v.verify, extra(v), again); told = placeText(v.rank.me, v.sum.record); say(`장애 보고서. 복구 시간 ${fmtRecord(v.sum.record)}.${told}`);
 }
 /** 순위가 나왔다: 한 번만 소리 내고 읽어 준다 (이름만 바뀐 것은 다시 읽지 않는다) */
 let told = '';
-function tell(v: Filed) { const t = placeText(v.rank.me); if (!t || t === told) return; told = t; beep.play('card'); say(t.trim()); }
+function tell(v: Filed) { const t = placeText(v.rank.me, v.sum.record); if (!t || t === told) return; told = t; beep.play('card'); say(t.trim()); }
 /** 보고서를 닫고 쿠키를 보는 사이에 온 답: 타이틀에 닿으면 말한다. 다음 판을 시작하면 잊는다 */
 let missed: Verdict | null = null;
 /** 서버의 답이 왔다: 지금 보이는 화면에 반영한다 (쿠키 장면을 보는 중이면 보고서로 돌아올 때) */
@@ -244,7 +245,7 @@ function answered(late?: Verdict) {
 /** 복구 순위 창. 떠 있는 동안 기록이 확인되면 그 자리에서 새로 가져온다 */
 let table: BoardView | null = null;
 function openRanks(focus: 'top' | 'me', closed?: () => void) {
-  table = openBoard({ focus, cleared: !!get(K.cleared), get best() { return best(); }, get unsaved() { return pendings().length > 0; }, onName: () => answered(), onClose: () => { table = null; closed?.(); } }, ranks);
+  table = openBoard({ focus, cleared: !!get(K.cleared), get old() { return bestBefore(); }, get unsaved() { return pendings().length > 0; }, onName: () => answered(), onClose: () => { table = null; closed?.(); } }, ranks);
 }
 /** 이름 창은 저절로 뜨지 않는다: 순위 상자의 단추로만 연다 */
 const openName = () => { openSign({ mine: ranks.myName(), me: verdict!.rank.me, put: ranks.putName, onName: () => answered(), onClose: () => result.calm(true) }); };

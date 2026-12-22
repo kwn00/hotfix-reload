@@ -34,6 +34,9 @@ const write = (n: MyName) => keep(K.name, JSON.stringify(n));
 /** 보고서의 '쓴 사람'에 찍을 이름. 거절된 이름은 찍지 않는다: 순위에 남아 있는 앞의 이름을 쓴다 (브라우저가 이름을 잊었을 때도) */
 export const penName = (m: MyName, me: BoardMe | null): string | null => (m.refused || (m.name === null && !m.waiting) ? me?.name ?? null : m.name);
 
+/** 서버에 아직 닿지 못한 것에 대해 할 말 (BOARD.note 의 이름). 뺀 것은 순위에 아직 이름이 보일 때만 말한다 */
+export const unsent = (m: MyName, me: BoardMe | null): 'kept' | 'off' | null => (!m.waiting ? null : m.name !== null ? 'kept' : me?.name ? 'off' : null);
+
 /** 이름이 서버에 닿으면 듣는 곳: 펴 둔 보고서의 '내 자리'를 새 이름으로 바꾼다 */
 let heard: ((me: BoardMe) => void) | null = null;
 export const onNamed = (f: (me: BoardMe) => void) => { heard = f; };

@@ -41,16 +41,16 @@ export function caller(port: number, origin?: string) {
 const listen = (s: net.Server) => new Promise<number>(ok => s.listen(0, '127.0.0.1', () => ok((s.address() as AddressInfo).port)));
 
 /** API 만 이 프로세스에 띄운다 (고장 난 저장소를 끼울 수 있게) */
-export async function serveApi(store: RunStore, o: { bodyMs?: number } = {}) {
+export async function serveApi(store: RunStore, o: Parameters<typeof makeApi>[1] = {}) {
   process.env.CLIENT_IP_HEADER = 'x-test-ip';
   const api = makeApi(store, o), s = http.createServer((q, r) => { void api(q, r, new URL(q.url!, 'http://x').pathname); }), port = await listen(s);
   return { port, ...caller(port), close: () => { s.closeAllConnections(); s.close(); } };
 }
-/** 본문의 앞만 보내고 붙들고 있는 연결 */
-export function hold(port: number, token: string, ip: string) {
+/** 본문의 앞만 보내고 붙들고 있는 연결. size 를 주면 그만큼 보내고 한 글자만 남긴다 */
+export function hold(port: number, token: string, ip: string, size = 0) {
   const s = net.connect(port, '127.0.0.1'); let text = '';
   s.on('error', () => { /* 끊김 */ }); s.on('data', d => { text += d; });
-  s.write(`POST /api/run/finish HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nX-Run-Token: ${token}\r\nX-Test-Ip: ${ip}\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{"lo`);
+  s.write(`POST /api/run/finish HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nX-Run-Token: ${token}\r\nX-Test-Ip: ${ip}\r\nContent-Type: application/json\r\nContent-Length: ${size ? size + 1 : 1000}\r\n\r\n${size ? 'x'.repeat(size) : '{"lo'}`);
   return { text: () => text, drop: () => s.destroy() };
 }
 

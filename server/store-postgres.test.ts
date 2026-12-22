@@ -20,9 +20,9 @@ test('PostgreSQL: 결과와 압축한 기록을 저장하고, 끝난 판은 다�
     assert.deepEqual([x.score, x.kills, x.seed, x.record_ms, x.version, x.splits, x.player], [r.score, 3, 42, r.record, '0.7.0', [100, 200], 'P']); assert.deepEqual(JSON.parse(gunzipSync(x.log_gz).toString()), log);
     assert.equal(await st.complete('r1', result({ kills: 9 }), log, 'Q'), false, '먼저 끝난 결과는 덮지 않는다'); assert.deepEqual(await row('r1'), x);
     // 서버가 재시작돼도 남아 있다
-    const st2 = new PostgresStore(db.url); assert.equal(await st2.claim(run('r1')), false); assert.deepEqual(await st2.saved('r1', 'Q'), { result: r, filled: false }); await st2.close();
+    const st2 = new PostgresStore(db.url); assert.equal(await st2.claim(run('r1')), false); assert.deepEqual(await st2.saved('r1', 'Q'), r); assert.equal((await row('r1')).player, 'P'); await st2.close();
     // 임자가 비어 있으면 채운다. 끝까지 깨지 못한 판은 기록도 사람의 행도 남기지 않는다
-    await st.claim(run('r2')); await st.complete('r2', r, log, null); assert.equal((await st.saved('r2', null))!.filled, false); assert.equal((await st.saved('r2', 'Q'))!.filled, true); assert.equal((await row('r2')).player, 'Q');
+    await st.claim(run('r2')); await st.complete('r2', r, log, null); await st.saved('r2', null); assert.equal((await row('r2')).player, null); await st.saved('r2', 'Q'); assert.equal((await row('r2')).player, 'Q');
     await st.claim(run('r3')); await st.complete('r3', result({ won: false }), null, 'L'); assert.equal((await row('r3')).log_gz, null);
     assert.deepEqual((await db.raw.query('SELECT id, name, hidden FROM players ORDER BY id')).rows, [{ id: 'P', name: null, hidden: null }, { id: 'Q', name: null, hidden: null }]);
     await assert.rejects(db.raw.query("UPDATE players SET hidden = 'nmae' WHERE id = 'P'"), /check/, '잘못 적은 가림은 DB 가 거절한다');
@@ -54,7 +54,7 @@ test('PostgreSQL: 0.6.0 의 표를 이주해도 예전 행은 그대로이고, 0
     assert.deepEqual((await st.bests(REPLAY_VERSION, 100)).before, { count: 3, best: 270_000 });
     // 0.6.0 에서 찜만 하고 저장하지 못한 판도, 끝났는데 답을 못 받은 판도 다시 올리면 내 줄이 된다. 열쇠 없이 올린 새 판은 '순위가 생기기 전'이 아니다
     assert.equal(await st.claim(run('c', { version: '0.6.0' })), true); assert.equal(await st.complete('c', result({ record: 260_000 }), null, 'P'), true);
-    assert.deepEqual(await st.saved('g', 'Q'), { filled: true, result: { won: true, room: 14, kills: 60, deaths: 1, time: 200, score: 1000, ticks: 6000, record: 270_000, splits: [] } });
+    assert.deepEqual(await st.saved('g', 'Q'), { won: true, room: 14, kills: 60, deaths: 1, time: 200, score: 1000, ticks: 6000, record: 270_000, splits: [] });
     await st.claim(run('n')); await st.complete('n', result({ record: 1000 }), null, null);
     const now = await st.bests(REPLAY_VERSION, 100); assert.deepEqual(now.list.map(x => [x.player, x.record, x.splits]), [['P', 260_000, []], ['Q', 270_000, null]]); assert.deepEqual(now.before, { count: 2, best: 280_000 });
   } finally { await st.close(); await db.drop(); }
@@ -110,6 +110,10 @@ test('PostgreSQL: 쿼리 중에 연결이 끊겨도 프로세스가 죽지 않�
     const p = assert.rejects(st.claim(run('b'))); await new Promise(r => setTimeout(r, 50)); w.cut(); await p; await db.raw.query('ROLLBACK');
     await assert.rejects(st.claim(run('b'))); w.join(); assert.equal(await st.claim(run('b')), true);
   } finally { await st.close(); w.close(); await db.drop(); }
+});
+test('PostgreSQL: 처음 쓸 때 DB 가 죽어 있었어도 이어지면 된다', { skip }, async () => {
+  const db = await schema(), w = await wire(db.url), st = new PostgresStore(w.url);
+  try { w.cut(); await assert.rejects(st.claim(run('a'))); w.join(); assert.equal(await st.claim(run('a')), true); } finally { await st.close(); w.close(); await db.drop(); }
 });
 test('PostgreSQL: DB 에 닿지 못하면 reject 한다', async () => {
   const st = new PostgresStore('postgres://nobody@127.0.0.1:1/none');

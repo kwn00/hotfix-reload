@@ -109,14 +109,15 @@ export function lastReport(): Filed | null {
 
 /** 뒤늦게 온 답을 타이틀에서 한 줄로 */
 export function lateText(v: Filed): string {
-  return v.verify !== 'ok' ? '' : `지난 판이 확인됐어요.${v.newBest ? ' 가장 빠른 복구예요!' : ''}${placeText(v.rank.me)}`;
+  return v.verify !== 'ok' ? '' : `지난 판이 확인됐어요.${v.newBest ? ' 내 가장 빠른 복구예요!' : ''}${placeText(v.rank.me, v.sum.record)}`;
 }
-export const placeText = (me: BoardMe | null | undefined) => (me && me.place !== null ? ` 지금 ${me.place}위예요.` : '');
+/** record = 이 판의 기록. 내 자리가 이 판의 것이 아니면 어느 기록의 순위인지 말한다 (순위 상자와 같다) */
+export const placeText = (me: BoardMe | null | undefined, record: number) => (me && me.place !== null ? `${me.record < record ? ' 내 가장 빠른 기록은' : ''} 지금 ${me.place}위예요.` : '');
 function sentText({ r, newBest }: Sent, n: number): string {
   if (r.kind === 'dup') return '서버에 이미 도착해 있었어요.';
   if (r.kind === 'refused') return `확인받을 수 없는 기록이에요 (${r.why})`;
   if (r.kind === 'retry') return `아직 올리지 못했어요. 잠시 뒤에 다시 해 주세요 (${r.why})`;
-  return r.result.saved ? `${n > 1 ? `기록 ${n}개가 ` : ''}확인됐어요.${newBest ? ' 가장 빠른 복구예요!' : ''}${placeText(r.result.board?.me)}` : '확인됐지만 서버에 저장하지 못했어요. 잠시 뒤에 다시 올려 주세요.';
+  return r.result.saved ? `${n > 1 ? `기록 ${n}개가 ` : ''}확인됐어요.${newBest ? ' 내 가장 빠른 복구예요!' : ''}${placeText(r.result.board?.me, r.result.record)}` : '확인됐지만 서버에 저장하지 못했어요. 잠시 뒤에 다시 올려 주세요.';
 }
 /** 저절로 올릴 때의 다시 시도: 짧게. 그래도 안 되면 단추가 보이고, 타이틀로 돌아올 때 또 한다 */
 const SHORT = [2000, 6000] as const;
@@ -134,7 +135,8 @@ export function sendLeft(auto: boolean, on: () => void): Promise<string> {
       const job = post(p, true, auto ? SHORT : []); on(); done.push(await job); on();
     }
     if (auto) await sendName();
-    const good = done.filter(s => stored(s.r)), show = good.find(s => s.newBest) ?? good.at(-1) ?? done.find(s => s.r.kind === 'refused' || (s.r.kind === 'ok' && !auto)) ?? (auto ? undefined : done[0]);
+    // 새 최고 기록이 여럿이면 마지막 것이 가장 빠르고, 그 답의 순위가 지금 내 자리다
+    const good = done.filter(s => stored(s.r)), show = good.filter(s => s.newBest).at(-1) ?? good.at(-1) ?? done.find(s => s.r.kind === 'refused' || (s.r.kind === 'ok' && !auto)) ?? (auto ? undefined : done[0]);
     return show ? sentText(show, good.length) : '';
   })().finally(() => { round = null; });
 }

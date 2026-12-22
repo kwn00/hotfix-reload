@@ -56,9 +56,9 @@ test('이미 끝난 판을 다시 올리면 저장된 결과를 돌려주고, �
   const w = win(12), st = new Flaky(), token = tokenFor(w.seed);
   assert.equal(await savedRun(st, token), null, '처음 보는 판');
   const first = await finishRun(st, token, w.log); assert.deepEqual(first, { ok: true, result: w.result, saved: true, changed: true });
-  assert.deepEqual(await savedRun(st, token), { ok: true, result: w.result, saved: true, changed: false });
+  assert.deepEqual(await savedRun(st, token), first, '저장된 완주면 순위의 사본을 버린다: 이 서버는 그 판을 모를 수 있다');
   // 토큰만 같고 입력이 다른 것을 보내도 저장된 결과는 그대로다 (서버가 재시작돼도 저장소에 남아 있다)
-  assert.deepEqual(await finishRun(st, token, play(w.seed, 60).log), { ok: true, result: w.result, saved: true, changed: false }); assert.equal(st.logs.length, 1);
+  assert.deepEqual(await finishRun(st, token, play(w.seed, 60).log), first); assert.equal(st.logs.length, 1);
 });
 
 test('찜하기 · 저장하기 가운데 무엇이 실패해도 점수는 검증하고, 다시 올리면 저장된다', async t => {
@@ -93,9 +93,9 @@ test('저장하는 기록은 다시 돌리며 새로 적은 것이고, 끝까지
 
 test('임자: 올릴 때 적고, 비어 있으면 다시 올릴 때 채우고, 다른 열쇠로는 바뀌지 않는다', async () => {
   const w = win(12), st = mem(), a = tokenFor(w.seed), b = tokenFor(w.seed);
-  await finishRun(st, a, w.log, { player: 'A' }); assert.equal((await savedRun(st, a, 'B'))!.changed, false); assert.equal(st.get(rid(a))?.player, 'A');
-  await finishRun(st, b, w.log); assert.equal(st.get(rid(b))?.player, null); assert.equal((await savedRun(st, b))!.changed, false);
-  assert.equal((await savedRun(st, b, 'B'))!.changed, true, '순위가 달라진다'); assert.equal(st.get(rid(b))?.player, 'B'); assert.equal((await savedRun(st, b, 'A'))!.changed, false); assert.equal(st.get(rid(b))?.player, 'B');
+  await finishRun(st, a, w.log, { player: 'A' }); await savedRun(st, a, 'B'); assert.equal(st.get(rid(a))?.player, 'A');
+  await finishRun(st, b, w.log); assert.equal(st.get(rid(b))?.player, null); await savedRun(st, b); assert.equal(st.get(rid(b))?.player, null);
+  await savedRun(st, b, 'B'); assert.equal(st.get(rid(b))?.player, 'B'); await savedRun(st, b, 'A'); assert.equal(st.get(rid(b))?.player, 'B');
 });
 
 test('앱 버전이 달라도 규칙 번호가 같으면 받고, 판을 시작한 버전을 적는다. 버전이 없는 토큰은 받지 않는다', async () => {

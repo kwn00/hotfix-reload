@@ -1,5 +1,5 @@
 // 브라우저에 남기는 것: 하던 판 · 올리지 못한 기록 · 최고 기록 · 사건 기록 · 배운 것. 저장이 막혀 있어도 게임은 된다.
-import { checkLog, type ReplayLog } from '../../shared/replay.ts';
+import { checkLog, REPLAY_VERSION, type ReplayLog } from '../../shared/replay.ts';
 import type { RunSummary, Verify } from '../story/index.ts';
 
 export const get = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -11,7 +11,7 @@ export const getJson = <T>(k: string, d: T, ok: (x: unknown) => boolean): T => {
 };
 
 export const K = {
-  run: 'hr-run', owner: 'hr-run-owner', pending: 'hr-pending', best: 'hr-best-record', bestSplits: 'hr-best-splits', oldScore: 'hr-best',
+  run: 'hr-run', owner: 'hr-run-owner', pending: 'hr-pending', best: 'hr-best-record', bestSplits: 'hr-best-splits', bestRules: 'hr-best-rules', oldScore: 'hr-best',
   last: 'hr-last-report', cleared: 'hr-cleared', cookie: 'hr-cookie-seen', codex: 'hr-codex', learned: 'hr-guide-learned', cards: 'hr-cards-seen',
   practice: 'hr-practice-done', story: 'hr-prologue-seen', skip: 'hr-skip-story', player: 'hr-player', name: 'hr-name', filed: 'hr-filed',
 } as const;
@@ -23,11 +23,13 @@ export const kept = (k: string): string | null => tab.get(k) ?? get(k);
 
 const KEY = /^[\w-]{22}$/;
 /**
- * 순위에서 '나'를 가리키는 열쇠 (무작위 16바이트, base64url). 서버에는 헤더 X-Player 로만 보내고 화면 · 주소 · 본문에 넣지 않는다.
- * make = 없으면 만든다: 완주를 올릴 때만. 구경만 하는 사람에게는 만들지 않는다
+ * 순위에서 '나'를 가리키는 열쇠 (128비트가 넘는 알 수 없는 글자, base64url 22자). 서버에는 헤더 X-Player 로만 보내고 화면 · 주소 · 본문에 넣지 않는다.
+ * token = 지금 올리는 판의 토큰: 열쇠가 없으면 그 서명의 앞부분을 열쇠로 삼는다. 구경만 하는 사람에게는 만들지 않는다.
+ * 무작위로 만들지 않는 까닭: 탭 두 개가 남은 기록 하나를 함께 올리면 서로 다른 열쇠가 되어, 저장소에 남지 않은 쪽이 그 줄의 임자가 될 수 있다
  */
-export function player(make = false): string | null {
-  const k = kept(K.player); if (k && KEY.test(k)) return k; if (!make) return null;
+export function player(token?: string): string | null {
+  const k = kept(K.player); if (k && KEY.test(k)) return k; if (token === undefined) return null;
+  const sig = (token.split('.')[1] ?? '').slice(0, 22); if (KEY.test(sig)) { keep(K.player, sig); return sig; }
   const n = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); keep(K.player, n); return n;
 }
 /** 이 열쇠로 서버에 저장된 완주가 있는가: 있어야 이름을 보낸다 */
@@ -40,8 +42,10 @@ export const bestSplits = () => getJson<number[]>(K.bestSplits, [], nums);
 /** 서버가 확인한 완주 기록만 넣는다. 새 최고 기록이면 true */
 export function saveBest(record: number, splits: readonly number[]): boolean {
   if (!(record > 0) || (best() > 0 && record >= best())) return false;
-  set(K.best, String(Math.round(record))); set(K.bestSplits, JSON.stringify(splits)); return true;
+  set(K.best, String(Math.round(record))); set(K.bestSplits, JSON.stringify(splits)); set(K.bestRules, String(REPLAY_VERSION)); return true;
 }
+/** 순위가 생기기 전(0.6.0 까지)에 확인받은 최고 기록. 그 뒤의 것이면 0: 순위에 안 보여도 '순위가 생기기 전 판'이라고 하지 않게 */
+export const bestBefore = () => (get(K.bestRules) === null ? best() : 0);
 
 /** 이름 묶음 (만난 것 · 본 카드): 한 번 넣으면 지워지지 않는다 */
 export class NameSet {

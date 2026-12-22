@@ -34,7 +34,7 @@ export function openSign(o: SignOpts): Dialog {
   const send = async (name: string | null) => {
     lock(true); say(S.sending); const r = await o.put(name); lock(false);
     if (r.kind === 'no' && r.why !== 'none') { if (d.isOpen) fail(W[r.why]); return; }
-    o.onName?.(r.kind === 'ok' ? r : { kind: 'kept' }); if (r.kind === 'busy' && d.isOpen) fail(W.busy); else d.close(); // busy · none 도 브라우저에는 적혀 있고, 나중에 저절로 올라간다
+    o.onName?.(r.kind === 'ok' ? r : { kind: 'kept' }); if (r.kind === 'busy' && d.isOpen) fail(name === null ? W.busyOff : W.busy); else d.close(); // busy · none 도 브라우저에는 적혀 있고, 나중에 저절로 올라간다
   };
   const submit = () => {
     const name = tidyName(box.value); if (busy) return;

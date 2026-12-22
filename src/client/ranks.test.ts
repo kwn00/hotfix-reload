@@ -11,7 +11,7 @@ import { Session } from './session.ts';
 import { ClockMarks } from './story/index.ts';
 import { startRun, wake } from './ui/net.ts';
 import { fetchBoard, myName, putName, sendName, serverUp, type MyName } from './ui/ranks.ts';
-import { best, claimRun, get, hasFiled, K, keep, keepPending, ownsRun, pendings, player, set, setFiled, type Pending } from './ui/store.ts';
+import { best, bestBefore, claimRun, get, hasFiled, K, keep, keepPending, ownsRun, pendings, player, saveBest, set, setFiled, type Pending } from './ui/store.ts';
 import { lastReport, lateText, sending, sendLeft, Verdict } from './ui/verdict.ts';
 
 type Answer = readonly [status: number, body: unknown] | 'down' | 'hang';
@@ -61,17 +61,19 @@ test('판의 주인: 이어서 한 탭만 저장할 수 있다. 저장이 비어
 test('열쇠: 완주를 올릴 때 만들고 그 뒤로 같은 것을 쓴다. 헤더로만 보낸다. 구경만 하면 만들지 않는다', async t => {
   const net = browser(t, { [FIN]: [good(30)], [BOARD]: [board({ me: me(ms(30)) })] });
   await fetchBoard(); await putName('푸딩'); assert.equal(player(), null); assert.deepEqual(net.calls[0].head, {}); finish(null, 30); await net.go(1); assert.equal(player(), null);
-  finish('k1', 30); await net.go(1); const k = player()!; assert.match(k, /^[A-Za-z0-9_-]{22}$/); assert.equal(get(K.player), k); assert.equal(Buffer.from(k, 'base64url').length, 16);
+  finish('k1', 30); await net.go(1); const k = player()!; assert.match(k, /^[A-Za-z0-9_-]{22}$/); assert.equal(get(K.player), k); assert.equal(Buffer.from(k, 'base64url').length, 16); // 서명이 없는 토큰이면 무작위
   finish('k2', 30); await net.go(1); for (const c of net.to(FIN)) assert.equal(c.head['X-Player'], k);
   assert.equal(net.to(BOARD).at(-1)!.head['X-Player'], k); for (const c of net.calls) assert.ok(!c.url.includes(k) && !c.body.includes(k));
-  set(K.player, '망가진 열쇠'); assert.equal(player(), null); assert.match(player(true)!, /^[\w-]{22}$/); assert.notEqual(player(), k);
+  set(K.player, '망가진 열쇠'); assert.equal(player(), null); assert.match(player('k')!, /^[\w-]{22}$/); assert.notEqual(player(), k);
+  // 탭 두 개가 남은 기록 하나를 함께 올려도 같은 열쇠다: 어느 쪽이 먼저 닿든, 저장소에 어느 것이 남든 내 줄이다
+  const token = tokenFor(7), other = tokenFor(7); set(K.player, null); const one = player(token)!; set(K.player, null); assert.equal(player(token), one); assert.match(one, /^[\w-]{22}$/); assert.ok(playerId(one)); assert.equal(player(other), one, '한 번 정하면 바꾸지 않는다'); set(K.player, null); assert.notEqual(player(other), one);
 });
 
 test('완주 뒤: 저장됐고 순위도 왔으면 끝. 순위가 없으면 한 번 더 묻고, 이 판이 아직 안 들어간 순위는 믿지 않는다', async t => {
   const net = browser(t, { [FIN]: [good(30, { board: { me: me(ms(30)), total: 5 } }), good(20)], [BOARD]: [board({ me: me(ms(20), { place: 1 }) }), board({ me: me(ms(30)) }), board(), 'down', [503, { error: 'x' }]] });
   const a = finish('a', 30); assert.deepEqual([a.v.verify, a.v.rank.state, sending(), left()], ['checking', 'wait', true, ['a']]); await net.go(1);
   assert.deepEqual([a.v.verify, a.v.canRetry, a.v.newBest, sending(), left(), hasFiled()], ['ok', false, true, false, [], true]); assert.deepEqual(a.v.rank, { state: 'ok', me: me(ms(30)), total: 5 });
-  assert.equal(net.to(BOARD).length, 0); assert.deepEqual(a.said, ['ok/ok']); assert.equal(a.late[0], '지난 판이 확인됐어요. 가장 빠른 복구예요! 지금 2위예요.'); assert.equal(best(), ms(30));
+  assert.equal(net.to(BOARD).length, 0); assert.deepEqual(a.said, ['ok/ok']); assert.equal(a.late[0], '지난 판이 확인됐어요. 내 가장 빠른 복구예요! 지금 2위예요.'); assert.equal(best(), ms(30));
   const b = finish('b', 20); await net.go(1); assert.deepEqual(b.said, ['ok/wait', 'ok/ok']); assert.deepEqual(b.v.rank, { state: 'ok', me: me(ms(20), { place: 1 }), total: 7 });
   for (let i = 0; i < 4; i++) { const c = finish(`c${i}`, 20); await net.go(1); assert.deepEqual([c.v.verify, c.v.rank.state, c.v.canRetry], ['ok', 'later', false]); }
   assert.equal(net.to(BOARD).length, 5);
@@ -108,6 +110,13 @@ test('확인됐지만 저장하지 못한 판: 끝난 일이 아니다. 남겨 �
 test('0.6.0 서버로 되돌린 동안: 409 "이미"는 도착한 것으로 읽고, 순위는 나중에', async t => {
   const net = browser(t, { [FIN]: ['down', no(409, '이미 올린 판이에요')], [BOARD]: [[405, { error: 'POST 만 받아요' }]] }), { v } = finish('a', 30); await net.go(3);
   assert.deepEqual([v.verify, v.rank.state, v.newBest, left()], ['ok', 'later', true, []]);
+  // 0.7 의 토큰은 버전이 달라 받지 않는다: 지우지 않고 들고 있다가, 다시 앞으로 가면 올린다
+  net.answers[FIN] = [no(409, '게임이 업데이트됐어요. 새로고침한 뒤 다시 해 주세요')]; keepPending(pend('b', ms(9)), () => false); const back = sendLeft(true, () => {}); await net.go(10); assert.equal(await back, ''); assert.deepEqual(left(), ['b']);
+  net.answers[FIN] = [good(9)]; const again = sendLeft(true, () => {}); await net.go(1); assert.match(await again, /^확인됐어요/); assert.deepEqual(left(), []);
+});
+
+test('순위가 생기기 전의 최고 기록만 그렇게 부른다: 0.7 에서 확인받은 기록은 순위에 안 보여도 아니다', t => {
+  browser(t); assert.equal(bestBefore(), 0); set(K.best, '300000'); assert.equal(bestBefore(), 300_000); assert.ok(!saveBest(310_000, [])); assert.equal(bestBefore(), 300_000); assert.ok(saveBest(290_000, [])); assert.deepEqual([best(), bestBefore()], [290_000, 0]);
 });
 
 test('서버가 끝까지 못 깬 판이라고 하면 최고 기록 · 순위에 넣지 않는다', async t => {
@@ -140,12 +149,15 @@ test('저장이 막힌 브라우저: 열쇠 · 이름 · 올리지 못한 기록
 test('타이틀: 남은 기록을 하나씩 올린다. 0.6.0 이 남긴 하나도, 여럿이어도. 올라간 것만 지운다', async t => {
   const net = browser(t, { [FIN]: [good(30, { board: { me: me(ms(30), { place: 4 }), total: 9 } })], [BOARD]: ['down'] }), shown: string[] = [];
   set(K.pending, JSON.stringify({ ...pend('옛', ms(30)), version: '0.6.0' })); const say = sendLeft(true, () => shown.push(`${sending()}`)); assert.equal(sendLeft(true, () => {}), say); // 이미 하는 중이면 그것을 함께 기다린다
-  await net.go(1); assert.equal(await say, '확인됐어요. 가장 빠른 복구예요! 지금 4위예요.'); assert.deepEqual(shown, ['true', 'false']); assert.equal(get(K.pending), null); assert.equal(net.calls.length, 1);
+  await net.go(1); assert.equal(await say, '확인됐어요. 내 가장 빠른 복구예요! 지금 4위예요.'); assert.deepEqual(shown, ['true', 'false']); assert.equal(get(K.pending), null); assert.equal(net.calls.length, 1);
   for (const [k, r] of [['a', 40], ['b', 50], ['c', 60]] as const) keepPending(pend(k, ms(r)), () => false);
   net.answers[FIN] = [good(40, { board: { me: me(ms(30), { place: 5 }), total: 9 } }), no(400, '판 길이가 이상해요'), good(60, { saved: false })]; net.calls.length = 0; net.live.most = 0; const all = sendLeft(true, () => {}); await net.go(4);
-  assert.deepEqual(net.to(FIN).map(c => c.head['X-Run-Token']), ['a', 'b', 'c']); assert.equal(net.live.most, 1); assert.deepEqual(left(), ['c']); assert.equal(await all, '확인됐어요. 지금 5위예요.');
+  assert.deepEqual(net.to(FIN).map(c => c.head['X-Run-Token']), ['a', 'b', 'c']); assert.equal(net.live.most, 1); assert.deepEqual(left(), ['c']); assert.equal(await all, '확인됐어요. 내 가장 빠른 기록은 지금 5위예요.');
   for (const [k, n] of [['d', 25], ['e', 45]] as const) keepPending(pend(k, ms(n)), () => false); net.answers[FIN] = [good(60, { saved: false }), good(25, { board: { me: me(ms(25), { place: 1 }), total: 9 } }), good(45, { board: { me: me(ms(25), { place: 1 }), total: 9 } })];
-  const two = sendLeft(true, () => {}); await net.go(1); assert.equal(await two, '기록 2개가 확인됐어요. 가장 빠른 복구예요! 지금 1위예요.'); assert.deepEqual(left(), ['c']);
+  const two = sendLeft(true, () => {}); await net.go(1); assert.equal(await two, '기록 2개가 확인됐어요. 내 가장 빠른 복구예요! 지금 1위예요.'); assert.deepEqual(left(), ['c']);
+  // 뒤의 판이 더 빠르면 앞의 판이 받은 순위는 이미 옛것이다
+  for (const [k, n] of [['f', 22], ['g', 18]] as const) keepPending(pend(k, ms(n)), () => false); net.answers[FIN] = [good(60, { saved: false }), good(22, { board: { me: me(ms(22), { place: 9 }), total: 9 } }), good(18, { board: { me: me(ms(18), { place: 1 }), total: 9 } })];
+  const up = sendLeft(true, () => {}); await net.go(1); assert.equal(await up, '기록 2개가 확인됐어요. 내 가장 빠른 복구예요! 지금 1위예요.'); assert.deepEqual(left(), ['c']);
   net.answers[FIN] = ['down']; net.calls.length = 0; const auto = sendLeft(true, () => {}); await net.go(10); assert.equal(await auto, ''); assert.deepEqual(net.calls.length, 3); // 저절로 한 것은 못 올려도 말하지 않는다
   net.calls.length = 0; const hand = sendLeft(false, () => {}); await net.go(1); assert.match(await hand, /아직 올리지 못했어요/); assert.equal(net.calls.length, 1); assert.deepEqual(left(), ['c']);
 });
@@ -194,7 +206,7 @@ test('순위 창이 받은 새 순위로 상자의 숫자도 맞춘다. 이 판�
 });
 
 test('이름: 닿지 않으면 4초 만에 적어 두고 다음에 보낸다. 거절되면 직접 적은 것은 되돌리고, 저절로 보낸 것은 까닭을 남긴다', async t => {
-  const net = browser(t, { [NAME]: ['hang'] }), ask = async (x: string | null, sec = 1) => { const p = putName(x); await net.go(sec); return p; }, auto = async () => { const p = sendLeft(true, () => {}); await net.go(1); await p; }; player(true); setFiled(true);
+  const net = browser(t, { [NAME]: ['hang'] }), ask = async (x: string | null, sec = 1) => { const p = putName(x); await net.go(sec); return p; }, auto = async () => { const p = sendLeft(true, () => {}); await net.go(1); await p; }; player('k'); setFiled(true);
   const p = putName('가'); await net.go(3); assert.deepEqual(myName(), named('가', true)); await net.go(2); assert.deepEqual(await p, { kind: 'kept' }); assert.deepEqual(myName(), named('가', true));
   for (const a of ['down', [503, { error: 'x' }], [502, '<html>'], [403, { error: 'x' }], [200, '<html>']] as Answer[]) { net.answers[NAME] = [a]; assert.deepEqual(await ask('가'), { kind: 'kept' }); } assert.deepEqual(myName(), named('가', true));
   net.answers[NAME] = [[429, { error: 'x' }]]; assert.deepEqual(await ask('나'), { kind: 'busy' }); assert.deepEqual(myName(), named('나', true));
@@ -207,7 +219,7 @@ test('이름: 닿지 않으면 4초 만에 적어 두고 다음에 보낸다. �
 });
 
 test('이름: 잇따라 바꾸면 적은 차례대로 보내고 마지막 것이 남는다', async t => {
-  const net = browser(t, { [NAME]: [[200, { me: me(1, { name: '가' }) }], [200, { me: me(1, { name: '나' }) }]] }); player(true); setFiled(true);
+  const net = browser(t, { [NAME]: [[200, { me: me(1, { name: '가' }) }], [200, { me: me(1, { name: '나' }) }]] }); player('k'); setFiled(true);
   const a = putName('가'), b = putName('나'), c = putName('나'); await net.go(1); assert.deepEqual([(await a).kind, (await b).kind, (await c).kind], ['kept', 'ok', 'ok']); assert.deepEqual(net.calls.map(x => x.body), ['{"name":"나"}']); assert.equal(net.live.most, 1); assert.deepEqual(myName(), named('나'));
   net.answers[NAME] = ['hang']; const d = putName('다'); await net.go(1); const e = putName('라'); net.answers[NAME] = [[200, { me: me(1, { name: '라' }) }]]; await net.go(5); assert.deepEqual([(await d).kind, (await e).kind], ['kept', 'ok']); assert.deepEqual(myName(), named('라'));
 });

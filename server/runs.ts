@@ -6,7 +6,7 @@
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { checkLog, ReplayCursor, REPLAY_VERSION, type ReplayLog, type RunResult } from '../src/shared/replay.ts';
 import { APP_VERSION } from '../src/shared/releases.ts';
-import type { RunStore, Saved } from './store.ts';
+import type { RunStore } from './store.ts';
 import { TICK } from '../src/shared/game.ts';
 
 /** 서명 키. SESSION_SECRET 이 없으면 서버가 뜰 때마다 새로 만든다 (그러면 재시작 전에 시작한 판은 검증할 수 없다) */
@@ -45,11 +45,12 @@ export function readToken(token: unknown): TokenBody | null {
 /** 지금 돌리는 중인 판 번호. 끝난 판인지는 DB 가 안다 (메모리 목록만 믿으면, 저장하지 못한 판을 다시 올려도 '이미 올린 판'이라고 하게 된다) */
 const running = new Set<string>();
 
-/** saved: DB 에 저장했는지 (못 했으면 false. 점수는 검증했지만 남지 않았으니 화면이 들고 있다가 다시 올린다) · changed: 순위가 달라졌을 수 있다 */
+/** saved: DB 에 저장했는지 (못 했으면 false. 점수는 검증했지만 남지 않았으니 화면이 들고 있다가 다시 올린다) · changed: 순위의 사본에 이 판이 없을 수 있다 */
 export interface Finished { ok: true; result: RunResult; saved: boolean; changed: boolean }
 export interface Refused { ok: false; status: number; error: string }
 export type FinishResult = Finished | Refused;
-const finished = (s: Saved): Finished => ({ ok: true, result: s.result, saved: true, changed: s.filled && s.result.won });
+/** 저장된 완주면 언제나 사본을 버린다: 저장은 됐는데 답만 끊겼거나 다른 서버가 저장했으면, 이 서버의 사본에는 그 판이 없다 */
+const finished = (result: RunResult): Finished => ({ ok: true, result, saved: true, changed: result.won });
 
 /** 본문을 읽기 전에 토큰부터 확인한다 (가짜 토큰으로 큰 본문을 보내 메모리를 쓰게 하지 못하게) */
 export function precheckToken(token: unknown, now = Date.now()): { ok: true } | Refused {

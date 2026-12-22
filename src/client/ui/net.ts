@@ -41,7 +41,7 @@ export interface Verified { won: boolean; record: number; kills: number; deaths:
 export type Upload = { kind: 'ok'; result: Verified } | { kind: 'dup' } | { kind: 'retry'; why: string } | { kind: 'refused'; why: string };
 /**
  * 서버의 답 → 다음에 할 일. 거절은 우리 서버의 JSON({ ok: false, error: 글 })인 4xx 뿐이다: 앞단(Render)의 404 · HTML 을 거절로 읽으면 멀쩡한 기록을 지운다.
- * 429 와 408 은 우리 서버가 말해도 '잠시 뒤 다시'다. resent = 다시 보낸 것인가 (0.6.0 서버는 먼저 도착한 판에 409 '이미'를 준다)
+ * 429 와 408 은 우리 서버가 말해도 '잠시 뒤 다시'다. '업데이트됐어요'(409)도 그렇다: 서버를 0.6.0 으로 되돌린 동안의 답이고, 다시 앞으로 가면 받는다. resent = 다시 보낸 것인가 (0.6.0 서버는 먼저 도착한 판에 409 '이미'를 준다)
  */
 export function outcome(status: number, body: unknown, resent: boolean): Upload {
   const j = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>, ours = j.ok === false && typeof j.error === 'string';
@@ -51,13 +51,13 @@ export function outcome(status: number, body: unknown, resent: boolean): Upload 
       board: b && num(b.total) && isMe(b.me) ? { me: b.me, total: b.total } : null } };
   }
   const why = ours ? (j.error as string).slice(0, 80) : `서버 응답 ${status}`;
-  if (!ours || status < 400 || status >= 500 || status === 429 || status === 408) return { kind: 'retry', why };
+  if (!ours || status < 400 || status >= 500 || status === 429 || status === 408 || (status === 409 && why.includes('업데이트'))) return { kind: 'retry', why };
   return status === 409 && resent && why.includes('이미') ? { kind: 'dup' } : { kind: 'refused', why };
 }
 async function once(token: string, log: ReplayLog, resent: boolean): Promise<Upload> {
   try {
     const r = await fetch('/api/run/finish', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Run-Token': token, 'X-Player': player(true)! }, body: JSON.stringify({ log }), signal: AbortSignal.timeout(25_000)
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Run-Token': token, 'X-Player': player(token)! }, body: JSON.stringify({ log }), signal: AbortSignal.timeout(25_000)
     });
     let j: unknown = null; try { j = await r.json(); } catch { /* 글이 아닌 답 */ }
     return outcome(r.status, j, resent);

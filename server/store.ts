@@ -20,12 +20,10 @@ export interface Best {
 }
 /** list: 빠른 순서. before: 순위가 생기기 전에 끝낸, 임자를 모르는 판 */
 export interface Bests { list: Best[]; before: { count: number; best: number } | null }
-/** filled: 비어 있던 임자를 이번에 채웠다 (순위가 달라진다) */
-export interface Saved { result: RunResult; filled: boolean }
 
 export interface RunStore {
   readonly kind: 'memory' | 'postgres';
-  saved(rid: string, player: string | null): Promise<Saved | null>;
+  saved(rid: string, player: string | null): Promise<RunResult | null>;
   claim(run: RunStart): Promise<boolean>;
   /** log: 완주한 판만 (아니면 null). 돌려주는 값: 이번에 적었는가 (다른 서버가 먼저 끝냈으면 false) */
   complete(rid: string, result: RunResult, log: ReplayLog | null, player: string | null): Promise<boolean>;
@@ -42,7 +40,7 @@ interface Person { name: string | null; hidden: Hidden }
 /** 이름을 바꾸는 규칙. moved: 이름을 적은 때를 지금으로 고친다 (같은 이름을 다시 보내면 차례를 잃지 않는다) */
 function renamed(was: Person, name: string | null): Person & { moved: boolean } {
   const same = name !== null && was.name !== null && sameKey(name) === sameKey(was.name);
-  // 가린 이름은 빼 달라고 해도 적어 둔다: 지우면 뺐다가 같은 이름을 다시 적어 되살릴 수 있다 (남에게는 어차피 보이지 않는다)
+  // 가린 이름은 빼 달라고 해도 적어 둔다: 지우면 뺐다가 같은 이름을 바로 다시 적을 수 있다 (남에게는 어차피 보이지 않는다)
   if (was.hidden === 'name' && (name === null || same)) return { ...was, moved: false };
   return { name, hidden: was.hidden === 'name' ? null : was.hidden, moved: name !== null && !same };
 }
@@ -57,9 +55,8 @@ export class MemoryStore implements RunStore {
   private person(id: string) { let p = this.people.get(id); if (!p) this.people.set(id, p = { name: null, nameAt: null, hidden: null }); return p; }
   async saved(rid: string, player: string | null) {
     const r = this.runs.get(rid); if (!r?.result) return null;
-    const filled = r.player === null && player !== null;
-    if (filled) { r.player = player; if (r.result.won) this.person(player); }
-    return { result: r.result, filled };
+    if (r.player === null && player !== null) { r.player = player; if (r.result.won) this.person(player); }
+    return r.result;
   }
   async claim(run: RunStart) {
     const r = this.runs.get(run.rid); if (r) return !r.result;
@@ -177,14 +174,14 @@ export class PostgresStore implements RunStore {
     return this.ready;
   }
 
-  async saved(rid: string, player: string | null): Promise<Saved | null> {
+  async saved(rid: string, player: string | null): Promise<RunResult | null> {
     await this.ensure();
     return this.tx(async c => {
       const x = (await c.query('SELECT won, room, kills, deaths, time_s, score, ticks, record_ms, splits, player FROM runs WHERE rid = $1 AND finished_at IS NOT NULL', [rid])).rows[0];
       if (!x) return null;
       const filled = player !== null && x.player === null && (await c.query('UPDATE runs SET player = $2 WHERE rid = $1 AND player IS NULL', [rid, player])).rowCount === 1;
       if (filled && x.won) await this.join(c, player);
-      return { filled, result: { won: x.won, room: x.room, kills: x.kills, deaths: x.deaths, time: x.time_s, score: x.score, ticks: x.ticks, record: x.record_ms, splits: x.splits ?? [] } };
+      return { won: x.won, room: x.room, kills: x.kills, deaths: x.deaths, time: x.time_s, score: x.score, ticks: x.ticks, record: x.record_ms, splits: x.splits ?? [] };
     });
   }
   /** 이름을 적지 않아도 사람의 행을 만든다 (이름 없는 줄도 가릴 수 있게) */
