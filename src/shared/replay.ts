@@ -3,8 +3,8 @@
 import { ACTION_LIST, score, recordTime, type Action } from './game.ts';
 import { Runner, canonInput, NO_INPUT, type TickInput } from './runner.ts';
 
-/** 입력이 결과에 주는 영향이 바뀌면 올린다 (2: 0.5 — 스위치 · 잠긴 문 · 경보기 · 방 15개) */
-export const REPLAY_VERSION = 2;
+/** 입력이 결과에 주는 영향이 바뀌면 올린다 (2: 0.5 — 스위치 · 잠긴 문 · 경보기 · 방 15개, 3: 맞은 적이 쫓아온다) */
+export const REPLAY_VERSION = 3;
 /** 한 판의 최대 길이 (2시간). 이보다 긴 기록은 받지 않는다 */
 export const MAX_TICKS = 30 * 60 * 120;
 export const MAX_ENTRIES = MAX_TICKS;

@@ -16,6 +16,10 @@ export const AUTO_AIM = 0.12;      // 이 각도(라디안) 안의 보이는 적
 export const MELEE = { reach: 40, time: 0.4 };
 export const CHECK_TIME = 0.6;
 export const RESPAWN_TIME = 1.4;
+/** 탄에 맞은 적이 쏜 사람 쪽으로 다가오는 시간 (초) */
+export const HUNT_TIME = 6;
+/** 쫓아올 때의 걸음은 평소보다 빠르다 */
+const HUNT_SPEED = 1.7;
 export const PLAYER_BULLET = 2600, ENEMY_BULLET = 460;
 
 export interface EnemyDef {
@@ -51,6 +55,7 @@ export interface Enemy {
   aimAng: number;
   cd: number; burst: number; burstT: number; sees: boolean;
   heard: number;        // 총소리를 들은 뒤 남은 경계 시간
+  hunt: number;         // 탄에 맞은 뒤 쏜 사람을 쫓는 남은 시간 (보이지 않아도 다가온다)
   /** 돌아서는 중인 시간 (레거시 코드) */
   turnT: number;
   /** 보스의 행동 단계와 남은 시간 */
@@ -189,7 +194,7 @@ export function makeEnemy(s: Pick<State, 'nextId' | 'rng'> & { nextId: number },
   const phase: Enemy['phase'] = kind === 'monolith' ? 'idle' : kind === 'monday' ? 'stand' : '';
   return {
     id: s.nextId++, kind, x, y, vy: 0, hp: d.hp, dir: -1, alert: 0, aimT: 0, aimAng: Math.PI, cd: 0.5 + s.rng(), burst: 0, burstT: 0,
-    sees: false, heard: 0, turnT: 0, phase, phaseT: 0, spawnT: kind === 'merge' ? 4 : 8, summoned: false, anchor: 0, hits: 0, ...over,
+    sees: false, heard: 0, hunt: 0, turnT: 0, phase, phaseT: 0, spawnT: kind === 'merge' ? 2 : 8, summoned: false, anchor: 0, hits: 0, ...over,
   };
 }
 
@@ -355,6 +360,8 @@ export function step(s: State, inp: Input, dt: number): void {
             const r = bulletHits(e, b);
             if (r === 'pass') continue;
             b.life = 0; s.impacts.push({ x: b.x, y: b.y });
+            // 맞은 적은(튕겨도) 어디서 날아왔는지 안다: 멀리서 일방적으로 쏘아 끝낼 수 없게
+            e.hunt = HUNT_TIME; e.heard = Math.max(e.heard, HUNT_TIME);
             if (r === 'block') { s.events.push('ricochet'); break; }
             e.hp--; e.alert = 0; e.hits++;
             if (e.hp <= 0) kill(s, e, false);
@@ -466,7 +473,6 @@ function bulletHits(e: Enemy, b: Bullet): 'hit' | 'block' | 'pass' {
   return 'hit';
 }
 
-/** 경보기: 적이 나를 보면 2.5초 뒤 지원 병력이 나온다 (한 번). 그 전에 부수면 막는다 */
 /**
  * 경보기: 적에게 들킨 채로(적이 나를 알아챈 뒤) 경보기 가까이에서 경보기와 마주 보면 울리기 시작한다.
  * SIREN.time 초 안에 쏘지 못하면 그 경보기에 딸린 R 자리(가장 가까운 경보기의 것)마다 지원 병력이 한 번 나온다.
@@ -506,6 +512,7 @@ function enemyThink(s: State, e: Enemy, dt: number) {
   const d = ENEMY[e.kind], p = s.p;
   e.cd = Math.max(0, e.cd - dt);
   e.heard = Math.max(0, e.heard - dt);
+  e.hunt = Math.max(0, e.hunt - dt);
   if (e.kind === 'monday' && monday(s, e, dt)) return;
   if (e.kind === 'monolith') { monolith(s, e, dt); return; }
   const c = eChest(e), target = pChest(p);
@@ -548,8 +555,14 @@ function enemyThink(s: State, e: Enemy, dt: number) {
     const move = Math.abs(target.x - e.x) > keep ? e.dir : 0;
     walk(s, e, move * d.speed * dt);
   } else {
-    e.aimT = 0; e.turnT = 0;
+    e.aimT = 0; if (e.hunt <= 0) e.turnT = 0;
     if (d.speed <= 0) return;
+    // 맞은 적: 순찰을 그만두고 쏜 사람 쪽으로 온다 (낭떠러지 · 벽에서는 멈춘다)
+    if (e.hunt > 0 && !d.flying) {
+      const want = p.x < e.x ? -1 : 1;
+      if (d.turnDelay && want !== e.dir) { e.turnT += dt; if (e.turnT >= d.turnDelay) { e.dir = want; e.turnT = 0; } return; }
+      e.dir = want; walk(s, e, Math.abs(p.x - e.x) > 40 ? e.dir * d.speed * HUNT_SPEED * dt : 0); return;
+    }
     if (d.flying) {
       // 순찰: 좌우로 날며 살짝 오르내린다 (벽에서 돈다)
       if (boxHits(s.map, e.x + e.dir * (d.w / 2 + 4), e.y, 4, d.h)) e.dir = (e.dir === 1 ? -1 : 1);

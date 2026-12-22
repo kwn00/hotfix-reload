@@ -272,3 +272,19 @@ test('바로 옆에 붙은 적도 쏘면 맞는다 (탄이 적을 지나친 자�
     assert.equal(e.hp, 0, `${dx}px 옆의 적`);
   }
 });
+
+test('사거리 밖에서 맞은 적은 쏜 사람 쪽으로 다가온다 (멀리서 일방적으로 끝낼 수 없다)', () => {
+  const s = game(room());
+  const e = makeEnemy(s, 'merge', s.p.x + 560, ground(s), { cd: 99 });
+  s.enemies = [e];
+  run(s, {}, 30);
+  const x0 = e.x, r0 = e.hunt;
+  assert.equal(r0, 0); assert.equal(e.sees, false, '사거리(460px) 밖이라 못 봄');
+  run(s, { aim: 0, fire: true }); run(s, {}, 40);
+  assert.ok(e.hp < 14, '맞음'); assert.ok(e.x < x0 - 40, `다가옴 (${Math.round(x0 - e.x)}px)`);
+  // 튕겨 낸 레거시 코드도 온다. 움직이지 않는 QA 봇은 그대로다
+  const s2 = game(room()), l = makeEnemy(s2, 'legacy', s2.p.x + 600, ground(s2), { dir: -1, cd: 99 }), q = makeEnemy(s2, 'qa', s2.p.x + 700, ground(s2), { cd: 99 });
+  s2.enemies = [l]; run(s2, { aim: 0, fire: true }); run(s2, {}, 30);
+  assert.equal(l.hp, 3); assert.ok(l.x < s2.p.x + 590);
+  q.hunt = 6; s2.enemies = [q]; const qx = q.x; run(s2, {}, 30); assert.equal(q.x, qx);
+});
