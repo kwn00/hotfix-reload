@@ -1,7 +1,7 @@
 // 사이드뷰 시뮬레이션. 서버만 이것을 돌린다 (화면은 결과만 받는다).
 // 좌표: x 오른쪽, y 아래. 사람의 (x, y) 는 발 가운데.
 import { Gun, GunEvent, newGun, cloneGun, tick as gunTick, fire, eject, insert, rack, grab, stow, pickupMag } from './gun.ts';
-import { ROOMS, TILE, parseRoom, Parsed, EnemyKind, T_WALL, T_DESK, T_DOOR, T_GLASS, T_EMPTY } from './level.ts';
+import { ROOMS, TILE, parseRoom, Parsed, EnemyKind, BossKind, T_WALL, T_DESK, T_DOOR, T_GLASS, T_EMPTY } from './level.ts';
 // 브라우저에서 돈 판을 서버가 다시 돌려 똑같은 결과를 얻어야 하므로 Math.sin 등 대신 결정적 수학을 쓴다
 import { dsin, dcos, datan2, dhypot } from './dmath.ts';
 
@@ -233,12 +233,6 @@ export function newGame(seed: number): State {
 /** 이 방의 보스 (살아 있으면) */
 export const bossOf = (s: State) => s.enemies.find(e => ENEMY[e.kind].boss && e.hp > 0) ?? null;
 
-/** 받침에 맞는 조사를 붙인다 (한글이 아니면 '받침 없음'으로 본다) */
-export function josa(word: string, withBatchim: string, without: string) {
-  const c = word.charCodeAt(word.length - 1) - 0xac00;
-  return word + (c >= 0 && c < 11172 && c % 28 !== 0 ? withBatchim : without);
-}
-
 export function say(s: State, text: string) { s.log.push({ text, t: 3 }); if (s.log.length > 4) s.log.shift(); }
 
 const MSG: Partial<Record<GunEvent, string>> = {
@@ -246,6 +240,13 @@ const MSG: Partial<Record<GunEvent, string>> = {
   'no-mag': '탄창이 없어요', 'rack-waste': '한 발이 튕겨 나갔어요', 'hand-full': '손에 이미 탄창이 있어요 (G 로 넣기)',
   'empty-slot': '빈 칸이에요', 'no-slot': '넣을 칸이 없어요',
   'slide-lock': '슬라이드가 뒤로 멈췄어요. 탄창이 비었어요', 'slide-open': '슬라이드가 열려 있어요. 새 탄창을 꽂고 Space',
+};
+/** 보스방의 문구: 잠긴 문 앞에서 E · 보스를 쓰러뜨렸을 때 */
+const LOCKED: Record<BossKind, string> = {
+  merge: '머지 지옥이 문을 물고 있어요', monolith: '위층 문은 모놀리스가 쥐고 있어요. 먼저 꺼야 해요', monday: '월요일 아침이 문 앞에 있어요. 7시 전에는 안 된대요',
+};
+const DOWN: Record<BossKind, string> = {
+  merge: '머지 지옥을 풀었어요! 문이 열렸어요', monolith: '모놀리스를 껐어요! 문이 열렸어요', monday: '월요일 아침을 돌려보냈어요! 문이 열렸어요',
 };
 function ev(s: State, e: GunEvent) { if (e === 'busy') return; s.events.push(e); const m = MSG[e]; if (m) say(s, m); }
 /**
@@ -275,7 +276,7 @@ export function step(s: State, inp: Input, dt: number): void {
   if (s.dead > 0) {
     s.slowmo = false;
     s.dead -= dt;
-    if (s.dead <= 0) { resetRoom(s); say(s, '다시 시도'); }
+    if (s.dead <= 0) { resetRoom(s); say(s, '되살아났어요'); }
     return;
   }
 
@@ -316,19 +317,19 @@ export function step(s: State, inp: Input, dt: number): void {
     const it = inp.interact ? interactTarget(s) : null;
     if (it?.kind === 'switch') {
       s.lights = !s.lights; s.events.push('switch');
-      say(s, s.lights ? '불을 켰어요. 멀리까지 보이지만, 적도 나를 멀리서 봐요' : '불을 껐어요. 가까운 것만 보여요');
+      say(s, s.lights ? '불을 켰어요. 멀리 보이지만, 적도 나를 멀리서 봐요' : '불을 껐어요. 가까운 것만 보여요');
     } else if (it?.kind === 'mag') {
-      if (pickupMag(s.gun, it.mag.rounds)) { s.mags = s.mags.filter(g => g !== it.mag); s.events.push('pickup'); say(s, '탄창을 주웠어요 (몇 발인지는 몰라요)'); }
+      if (pickupMag(s.gun, it.mag.rounds)) { s.mags = s.mags.filter(g => g !== it.mag); s.events.push('pickup'); say(s, '쓰던 탄창을 주웠어요. 몇 발인지는 몰라요'); }
       else ev(s, 'no-slot');
     }
     // 커피: 지나가면 체력 +1 (가득이면 그대로 둔다)
     for (const it of s.items) if (p.hp < PLAYER.hp && Math.abs(it.x - p.x) < 16 && Math.abs(it.y - p.y) < 28) {
-      p.hp++; it.id = -1; s.events.push('heal'); say(s, '커피 한 잔. 정신이 든다 (체력 +1)');
+      p.hp++; it.id = -1; s.events.push('heal'); say(s, '따뜻한 커피. 정신이 들어요 (체력 +1)');
     }
     s.items = s.items.filter(it => it.id >= 0);
     // 문 (보스방은 보스를 쓰러뜨려야 열린다)
     if (it?.kind === 'locked') {
-      s.events.push('locked'); say(s, `${josa(ENEMY[bossOf(s)!.kind].label, '을', '를')} 먼저 쓰러뜨려야 열려요`);
+      s.events.push('locked'); say(s, LOCKED[bossOf(s)!.kind as BossKind]);
     } else if (it?.kind === 'door') {
       s.events.push('door');
       if (s.room + 1 >= ROOMS.length) { s.won = true; s.slowmo = false; say(s, '롤백 완료. 주말을 지켰어요!'); return; }
@@ -456,7 +457,7 @@ function kill(s: State, e: Enemy, melee: boolean) {
   s.events.push(melee ? 'takedown' : 'kill');
   s.meter = Math.min(1, s.meter + SLOWMO.killBonus);
   if (ENEMY[e.kind].boss) {
-    s.kills++; s.events.push('boss-down'); say(s, `${josa(ENEMY[e.kind].label, '을', '를')} 쓰러뜨렸어요! 문이 열렸어요`);
+    s.kills++; s.events.push('boss-down'); say(s, DOWN[e.kind as BossKind]);
     // 보스가 부른 졸개는 함께 사라진다
     for (const o of s.enemies) if (o.summoned) o.hp = 0;
     return;

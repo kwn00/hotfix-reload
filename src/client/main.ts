@@ -16,7 +16,7 @@ import { Scene3D } from './scene.ts';
 import { readSaved, Session, type SavedRun } from './session.ts';
 import { AutoQuality, loadSettings, storeSettings, volumesOf, type Settings } from './settings.ts';
 import {
-  ACT_CARD, BOSS_CARD, ClockMarks, COOKIES, deathText, Director, ending, interlude, PROLOGUE, PROLOGUE_AGAIN, PRO_WAIT, realShort, restartPercent, ROOM_INFO, Stage,
+  ACT_CARD, BOSS_CARD, ClockMarks, COOKIES, deathText, Director, ending, interlude, PROLOGUE, PROLOGUE_AGAIN, PRO_WAIT, realShort, restartPercent, ROOM_INFO, RoomClock, Stage,
   wallClock
 } from './story/index.ts';
 import { Backdrop } from './ui/backdrop.ts';
@@ -49,7 +49,7 @@ const settings = loadSettings(), auto = new AutoQuality(), input = new Input(set
 const scene = new Scene3D(cv), rig = new GunRig(rigCv), backdrop = new Backdrop(scene);
 const met = new NameSet(K.codex), cardsSeen = new NameSet(K.cards);
 const hud = new Hud(layer), chat = new Console(layer), world = new World(layer), cards = new Cards(layer), view = new SceneView(document.body), wait = new Wait(document.body);
-const guide = new Guide(), culprit = new Culprit(); guide.done = getJson(K.learned, {}, x => typeof x === 'object' && x !== null);
+const roomClock = new RoomClock(scene.scene), guide = new Guide(), culprit = new Culprit(); guide.done = getJson(K.learned, {}, x => typeof x === 'object' && x !== null);
 const director = new Director(l => { chat.chat(l); say(`${l.text}`); }, id => met.add(id), { getItem: get, setItem: (k, v) => { set(k, v); } });
 
 // ---------- 상태 ----------
@@ -344,13 +344,14 @@ function game(dt: number, now: number) {
   const running = mode === 'play' || mode === 'practice', t = running && !frozen ? acc / TICK : hold ? 0 : 1; scene.draw(s.prev, v, t, angle, frozen ? 0 : dt, now);
   rig.update(v, angle, frozen ? 0 : dt, now, events);
   const w = cv.clientWidth, h = cv.clientHeight, info = culprit.kind ? ENEMY[culprit.kind].label : null, wall = run ? wallClock(run.snap, run.room.room, marks) : null;
+  roomClock.show(run ? run.room.room : -1, wall?.text ?? ''); if (run?.room.room === 14) scene.cityClock(hhmm(run.snap.record));
   rig.clock = wall?.text.split(' ').at(-1) ?? ''; // 작업대의 호출기도 건물의 시각을 믿는다
   hud.frame(v, s.room, dt, now, {
     recorded: !prac, down: deathText(s.room.room, director.offline), cause: info, bossHidden: hold?.kind === 'boss', clock: wall, restart: run ? restartPercent(run.room.room) : null,
   });
   if (hud.setPractice(prac)) beep.play('ok');
   if (mode === 'play') {
-    director.frame(v, events, dt); hud.setHint(guide.update(v, events, dt, s.room, settings.hints));
+    director.frame(v, events, dt); const tip = director.takeHint(); if (tip) chat.log(tip); hud.setHint(guide.update(v, events, dt, s.room, settings.hints));
     if (now - learnedAt > 5000) { learnedAt = now; set(K.learned, JSON.stringify(guide.done)); }
   } else hud.setHint(null);
   world.frame(v, scene, w, h, mode === 'play' ? director : null, !running); chat.frame(v, mode === 'pause' ? 0 : dt); cls(cross, 'dim', v.gun.busy > 0.15);

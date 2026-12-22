@@ -36,12 +36,18 @@ export interface Shot {
   hero?: { x: number; row?: number; face?: 1 | -1; crouch?: boolean; aim?: number; walk?: number };
   /** 세워 둘 적 (x 는 타일) */
   foes?: { kind: string; x: number; row?: number; face?: 1 | -1; aim?: number; phase?: string }[];
+  /** 싸우지 않는 사람들 (story/npc.ts 의 픽셀 그림. 총을 들지 않은 신입도 여기). x · row 는 타일 */
+  cast?: { id: 'sin' | 'narae' | 'han' | 'monday'; x: number; row?: number; face?: 1 | -1; pose?: string }[];
+  /** 방 대신 배경으로 쓸 그림 (story/sets.ts: 엘리베이터 안 · 통신실 · 손목시계 …) */
+  set?: string;
+  /** 도는 벽시계의 글자 (k: 0 → 1). 화면이 크게 보여 준다 */
+  clock?: (k: number) => string;
   /** 카메라: 가운데에 둘 타일 · 배율, to 까지 천천히 움직인다 */
   cam: { x: number; row?: number; zoom: number; to?: { x: number; row?: number; zoom: number } };
   /** 컷의 길이(초). 글을 다 보여 준 뒤에도 이만큼은 머문다 */
   time: number;
   lines: ChatLine[];
-  /** 그림 속 화면(모니터 · 메신저 · 벽시계)에 적힌 글 */
+  /** 그림 속 화면에 적힌 글 (벽시계 · 승인 창 …) */
   screen?: string[];
   /** 화면 효과 */
   fx?: 'flash' | 'blackout' | 'alarm' | 'clock' | 'rewind' | 'sunrise';

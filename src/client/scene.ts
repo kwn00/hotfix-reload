@@ -252,7 +252,7 @@ export class Scene3D {
     const put = (key: string, geo: THREE.BufferGeometry, x: number, y: number, vis: boolean, ring: number, spin: boolean) => {
       seen.add(key); let p = this.props.get(key);
       if (!p) { const m = new THREE.Mesh(geo, this.propMat); m.castShadow = true; const rm = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: ring, map: this.dotTex, transparent: true, opacity: 0, depthWrite: false, ...ADD })); rm.rotation.x = -Math.PI / 2; p = { m, fade: 0, ring: rm }; this.props.set(key, p); this.dyn.add(m, rm); }
-      p.fade = damp(p.fade, 1, 12, dt); p.m.scale.setScalar(p.fade > 0.9 ? 1 : p.fade); p.m.material = vis ? this.propMat : this.propDim; // 가려진 것은 신호처럼 흐리게 p.m.position.set(snap(x), snap(-y + (spin ? 3 + Math.sin(now / 420 + x) * 1.6 : 0)), 4);
+      p.fade = damp(p.fade, 1, 12, dt); p.m.scale.setScalar(p.fade > 0.9 ? 1 : p.fade); p.m.material = vis ? this.propMat : this.propDim; p.m.position.set(snap(x), snap(-y + (spin ? 3 + Math.sin(now / 420 + x) * 1.6 : 0)), 4);
       p.ring.position.set(x, -y + 0.7, 4); p.ring.scale.set(52, 30, 1); (p.ring.material as THREE.MeshBasicMaterial).opacity = (0.5 + 0.2 * Math.sin(now / 260 + x)) * p.fade * (vis ? 1 : 0.35);
     };
     for (const g of s.mags) put(`m${g.id}`, this.magGeo, g.x, g.y, g.seen, 0xf9e2af, true);

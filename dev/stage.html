@@ -1,0 +1,6 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8" /><title>이야기 장면 보기 (개발용)</title><style>
+html,body{margin:0;background:#000;overflow:hidden;font:15px/1.5 'Malgun Gothic','Noto Sans KR',monospace;color:#cdd6f4}canvas{display:block;width:100vw;height:100vh}
+#text{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);width:640px;background:#0b0b12dd;border:2px solid #45475a;padding:10px 16px;min-height:44px;white-space:pre-line}#text:empty{display:none}
+#screen{position:fixed;right:40px;top:40px;background:#0b0b12dd;border:2px solid #89b4fa;padding:10px 16px;white-space:pre-line}#screen:empty{display:none}</style></head>
+<body><canvas id="v"></canvas><div id="screen"></div><div id="text"></div><script type="module" src="./stage.ts"></script></body></html>
