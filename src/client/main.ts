@@ -40,7 +40,7 @@ import { openSign } from './ui/signbox.ts';
 import { installCursors } from './ui/sprites.ts';
 import { bestBefore, claimRun, get, getJson, K, NameSet, ownsRun, pendings, set } from './ui/store.ts';
 import { Title, type TitleState } from './ui/title.ts';
-import { lastReport, lateText, placeText, sending, sendLeft, Verdict, type Filed } from './ui/verdict.ts';
+import { lastReport, lateText, leaving, placeText, sending, sendLeft, Verdict, type Filed } from './ui/verdict.ts';
 import { Wait } from './ui/wait.ts';
 import { World } from './ui/world.ts';
 
@@ -106,12 +106,14 @@ const title = new Title({
 });
 document.body.append(title.root);
 const titleState = (): TitleState => ({
-  saved: saved(), pending: sending() ? 'sending' : pendings().length ? 'waiting' : 'no', news: hasNews(), replay: !!get(K.story) && PROLOGUE.length > 0
+  saved: saved(), pending: sending() || leaving() ? 'sending' : pendings().length ? 'waiting' : 'no', news: hasNews(), replay: !!get(K.story) && PROLOGUE.length > 0
 });
 function toTitle() { roomClock.hide(); run = null; prac = null; hold = null; scene.shot = null; backdrop.open('23:46'); go('title'); title.open(titleState()); if (missed) title.say(lateText(missed)); missed = null; void serverUp().then(catchUp); }
+/** 남은 것을 올리는 사이에 온, 방금 나온 판의 답: 다 끝난 뒤 한 번만 말한다 */
+let held = '';
 /** 서버에 저장되지 않은 기록을 하나씩 다시 올린다. 저절로(auto) 하는 것은 타이틀에서만: 판을 하는 중에는 건드리지 않는다 */
 async function sendRest(auto: boolean) {
-  const t = await sendLeft(auto, () => answered()); if (t) table?.reload(); if (t && mode === 'title') title.say(t); if (await serverUp()) title.setServer('ready'); // 처음에 닿지 않던 서버가 대답했다
+  const t = await sendLeft(auto, () => answered()) || held; held = ''; if (t) table?.reload(); if (mode === 'title') { title.refresh(titleState()); title.answer(t, !auto); } if (await serverUp()) title.setServer('ready'); // 처음에 닿지 않던 서버가 대답했다
 }
 const catchUp = (up: boolean) => { if (up && mode === 'title') void sendRest(true); };
 /** 서버를 깨운다: 화면이 뜰 때, 그리고 완주가 가까워질 때(3막 · 마지막 보스방). 끝낸 판을 자고 있는 서버에 올리지 않게 */
@@ -240,14 +242,14 @@ let missed: Verdict | null = null;
 function answered(late?: Verdict) {
   if (late) table?.reload();
   const v = verdict; if (result.isOpen && v) { result.update(v.sum, v.report(), v.verify, extra(v)); tell(v); missed = null; return; } if (mode !== 'title') { if (late && mode === 'scene') missed = late; return; }
-  title.refresh(titleState()); const t = late && lateText(late); if (t) title.say(t);
+  title.refresh(titleState()); const t = late && lateText(late); if (t) { if (leaving()) held = t; else title.answer(t, false); }
 }
 /** 복구 순위 창. 떠 있는 동안 기록이 확인되면 그 자리에서 새로 가져온다 */
 let table: BoardView | null = null;
 function openRanks(focus: 'top' | 'me', closed?: () => void) {
   table = openBoard({ focus, cleared: !!get(K.cleared), get old() { return bestBefore(); }, get unsaved() { return pendings().length > 0; }, onName: () => answered(), onClose: () => { table = null; closed?.(); } }, ranks);
 }
-/** 이름 창은 저절로 뜨지 않는다: 순위 상자의 단추로만 연다 */
+/** 이름 창은 저절로 뜨지 않는다: 순위 상자와 순위 창(ui/board.ts)의 단추로만 연다 */
 const openName = () => { openSign({ mine: ranks.myName(), me: verdict!.rank.me, put: ranks.putName, onName: () => answered(), onClose: () => result.calm(true) }); };
 /** 처음 완주했을 때 한 번은 쿠키를 보고 나간다 */
 function leave(then: () => void) {

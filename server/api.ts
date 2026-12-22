@@ -1,5 +1,5 @@
 // API: 판 시작 · 완주 확인 · 복구 순위 · 이름. 주고받는 모양은 src/shared/board.ts 와 docs/design/leaderboard-0.7.md.
-// 응답에 열쇠 · 해시 · 판 번호 · 시드를 넣지 않는다 (판 시작의 답만 시드를 준다).
+// 응답에 열쇠 · 해시 · 판 번호 · 시드를 넣지 않는다 (판 시작의 답만 시드와, 판 번호가 든 토큰을 준다).
 import type http from 'node:http';
 import type { FinishBoard, NameWhy } from '../src/shared/board.ts';
 import { shapeName } from '../src/shared/names.ts';
@@ -33,10 +33,12 @@ let held = 0;
 /** 본문을 읽는다. 크거나 느리면 그만 모으고 나머지는 흘려보낸다. 해석은 하지 않는다: 큰 글을 한꺼번에 해석하느라 서버가 멈추지 않게, 차례가 온 것만 한다 */
 function readBody(req: http.IncomingMessage, max: number, ms: number, maxHeld: number): Promise<Body> {
   return new Promise(ok => {
-    let size = 0; const chunks: Buffer[] = [];
+    // 조각을 모아 두지 않고 하나로 옮겨 적는다: 1바이트씩 백만 조각으로 보내면 글은 1MB 인데 조각의 껍데기가 400MB 를 쓴다
+    let size = 0, buf = Buffer.alloc(0);
     const done = (b: Body) => { held -= size; clearTimeout(timer); req.off('data', onData).off('end', onEnd).off('close', onClose); req.resume(); ok(b); };
-    const onData = (c: Buffer) => { size += c.length; held += c.length; if (size > max) done({ ok: false, why: 'big' }); else if (held > maxHeld) done({ ok: false, why: 'slow' }); else chunks.push(c); };
-    const onEnd = () => done({ ok: true, text: Buffer.concat(chunks).toString() });
+    const onData = (c: Buffer) => { size += c.length; held += c.length; if (size > max) done({ ok: false, why: 'big' }); else if (held > maxHeld) done({ ok: false, why: 'slow' });
+      else { if (size > buf.length) { const b = Buffer.allocUnsafe(Math.min(max, Math.max(size, buf.length * 2, 4096))); buf.copy(b, 0, 0, size - c.length); buf = b; } c.copy(buf, size - c.length); } };
+    const onEnd = () => done({ ok: true, text: buf.toString('utf8', 0, size) });
     const onClose = () => done({ ok: false, why: 'bad' }), timer = setTimeout(() => done({ ok: false, why: 'slow' }), ms);
     if (req.destroyed) return onClose(); // 앞의 일을 기다리는 동안 이미 끊겼다
     req.on('data', onData).on('end', onEnd).on('close', onClose);

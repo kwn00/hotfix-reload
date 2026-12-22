@@ -28,6 +28,8 @@ export class Title {
   private lastBtn = button('지난 보고서 보기', () => this.on.last(), 'small');
   private server = el('p.server', el('i.lamp'), el('span')); private status = el('p.tstatus'); private retry = button('다시 올리기', () => this.on.retry(), 'small');
   private pendText = el('span'); private pend = el('div.pend.hidden', this.pendText, this.retry); private col = el('div.tcol');
+  /** 이번에 연 타이틀에서 노란 줄이 떴는가 · 남은 기록이 없는가 · 그 자리에 적은 답 */
+  private slot = false; private none = true; private told = '';
 
   constructor(private on: TitleActs) {
     this.start.type = 'button'; this.start.id = 'start'; this.start.addEventListener('click', () => { beep.play('ok'); on.start(); });
@@ -39,7 +41,7 @@ export class Title {
     this.col.append(this.logo.root, this.tag,
       el('div.req', el('div.rq1', sprite(ICON.note), el('span', '승인 요청 1건'), el('i.badge', '1')), el('div.rq2', this.reqName, this.moreBtn), this.more, this.start), this.pend,
       el('nav.menu', this.resume, pair(item('장전 연습', on.practice), item('복구 순위', on.board)), pair(item('사건 기록', on.codex), this.news), pair(item('설정', on.settings), this.story), pair(this.replay)), this.status);
-    this.status.setAttribute('role', 'status');
+    this.status.setAttribute('role', 'status'); this.pendText.setAttribute('role', 'status');
     const side = el('div.tside', this.bestBox, this.last, this.lastBtn, this.server, el('p.ver', `v${APP_VERSION}`));
     this.root.append(el('div.tmain', this.col, side), el('div.tfoot', el('p', '배포 = 새 버전 내보내기 · 롤백 = 내보내기 전으로 되돌리기 · 온콜 = 고장 나면 달려가는 당번'),
       el('p', '남은 탄은 화면에 안 나와요. 직접 세세요. 두 방 맞으면 그 방 처음부터.')));
@@ -66,7 +68,7 @@ export class Title {
   }
 
   open(o: TitleState) {
-    show(this.root, true); this.say(''); this.busy(false); this.refresh(o);
+    show(this.root, true); this.slot = false; this.told = ''; this.say(''); this.busy(false); this.refresh(o);
     (o.saved ? this.resume : this.start).focus({ preventScroll: true }); this.t = 0; this.racked = false;
   }
   /** 보이는 값만 바꾼다: 초점 · 진행 글 · 잠긴 단추는 그대로 (기록이 뒤늦게 확인됐을 때) */
@@ -84,8 +86,14 @@ export class Title {
       text(this.resume.querySelector<HTMLElement>('.mn')!, `${o.saved.room} · ${fmtRecord(o.saved.record)}`);
     }
     const n = this.news.querySelector<HTMLElement>('.mn')!; text(n, o.news ? 'NEW' : ''); n.classList.toggle('new', o.news); show(this.replay, o.replay);
-    show(this.pend, o.pending !== 'no'); show(this.retry, o.pending === 'waiting');
-    text(this.pendText, o.pending === 'sending' ? '기록을 확인받는 중이에요' : '서버에 올리지 못한 완주 기록이 있어요'); this.fit();
+    this.none = o.pending === 'no'; if (!this.none) { this.slot = true; this.told = ''; }
+    show(this.pend, !this.none || !!this.told); show(this.retry, o.pending === 'waiting');
+    text(this.pendText, this.none ? this.told : o.pending === 'sending' ? '기록을 확인받는 중이에요' : '서버에 올리지 못한 완주 기록이 있어요'); this.fit();
+  }
+  /** 올린 기록의 답. 남은 기록이 없으면 노란 줄이 있던 그 자리에 적는다: 줄이 사라지고 아래에 글이 생기면 메뉴가 손 밑에서 움직인다 */
+  answer(t: string, see: boolean) {
+    if (!t || !this.slot || !this.none) { if (t) this.say(t, see); return; }
+    this.told = t; text(this.pendText, t); show(this.pend, true); this.fit();
   }
   close() { show(this.root, false); }
   get isOpen() { return !this.root.classList.contains('hidden'); }
@@ -93,9 +101,10 @@ export class Title {
     text(this.story.querySelector<HTMLElement>('.ml')!, on ? '이야기 끄기' : '이야기 켜기'); text(this.story.querySelector<HTMLElement>('.mn')!, on ? '' : '지금은 꺼져 있어요');
   }
   setServer(s: ServerState) { this.server.className = `server ${s}`; text(this.server.querySelector('span')!, SERVER[s]); }
-  say(t: string) {
+  /** see: 낮은 창에서 칸이 스크롤되면 글이 보이게 내린다 (저절로 온 말이면 하지 않는다: 메뉴가 손 밑에서 움직인다) */
+  say(t: string, see = true) {
     const on = !!t; text(this.status, t); if (this.status.classList.contains('hidden') === on) { show(this.status, on); this.fit(); }
-    if (on) this.status.scrollIntoView({ block: 'nearest' }); // 낮은 창에서는 칸이 스크롤된다: 누른 것의 답이 아래에 숨지 않게
+    if (on && see) this.status.scrollIntoView({ block: 'nearest' });
   }
   busy(on: boolean) { this.start.disabled = on; this.resume.disabled = on; }
   frame(dt: number, still: boolean) {

@@ -122,6 +122,8 @@ function sentText({ r, newBest }: Sent, n: number): string {
 /** 저절로 올릴 때의 다시 시도: 짧게. 그래도 안 되면 단추가 보이고, 타이틀로 돌아올 때 또 한다 */
 const SHORT = [2000, 6000] as const;
 let round: Promise<string> | null = null;
+/** 타이틀에서 남은 것을 올리는 중인가 (기록 사이의 틈 · 이름을 보내는 동안까지) */
+export const leaving = () => round !== null;
 /**
  * 타이틀에서: 남은 기록을 하나씩 올리고, 서버에 닿지 못한 이름을 보낸다. on = 보이는 것이 달라졌을 때. 돌려주는 값은 타이틀에 보일 한 줄이다.
  * auto = 저절로 하는 것: 올리거나 저장하지 못했으면 말하지 않는다 (올리지 못한 기록이 있다는 줄이 이미 있다)

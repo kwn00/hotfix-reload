@@ -1,6 +1,7 @@
 // API 만 이 프로세스에 띄워서 본다: 완주 확인의 답에 붙는 순위 · 다시 올리기 · 천천히 보내는 요청 · 이름. 고장 난 저장소는 여기서 끼운다.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { APP_VERSION } from '../src/shared/releases.ts';
 import { playerId } from './board.ts';
 import { readToken } from './runs.ts';
@@ -76,6 +77,15 @@ test('큰 본문을 여럿이 붙들고 있어도 받아 두는 합에는 한도
     await new Promise(r => setTimeout(r, 150)); assert.equal(held.filter(h => /^HTTP\/1\.1 503 /.test(h.text())).length, 1, '넘친 하나만'); for (const h of held) h.drop(); await new Promise(r => setTimeout(r, 50));
     const again = Array.from({ length: 3 }, (_, i) => hold(s.port, tokenFor(W.seed), `9.9.7.${i}`, 90_000)); await new Promise(r => setTimeout(r, 150)); assert.ok(again.every(h => h.text() === ''), '모두 놓으면 다시 셋을 받는다'); for (const h of again) h.drop();
   } finally { for (const h of held) h.drop(); s.close(); }
+});
+
+test('잘게 나뉘어 온 본문도 그대로 읽는다', async () => {
+  const s = await serveApi(new MemoryStore()), text = Buffer.from(JSON.stringify({ note: '한글 · 조각', log: W.log }));
+  const send = (sizes: (i: number) => number) => new Promise<{ status: number; body: any }>((ok, no) => {
+    const q = http.request({ port: s.port, host: '127.0.0.1', path: '/api/run/finish', method: 'POST', headers: { 'X-Run-Token': tokenFor(W.seed), 'Transfer-Encoding': 'chunked' } }, r => { let t = ''; r.on('data', d => { t += d; }); r.on('end', () => ok({ status: r.statusCode!, body: JSON.parse(t) })); }); q.on('error', no);
+    for (let at = 0, i = 0; at < text.length; i++) { const n = sizes(i); q.write(text.subarray(at, at + n)); at += n; } q.end();
+  });
+  try { for (const f of [() => 1, (i: number) => 1 + (i * 7919) % 5000, () => 1 << 20]) { const r = await send(f); assert.deepEqual([r.status, r.body.record], [200, W.result.record]); } } finally { s.close(); }
 });
 
 test('이름은 보낸 차례대로 적는다: 늦게 적히던 앞의 이름이 새 이름을 덮지 않고, 앞의 것이 실패해도 다음 것은 된다', async t => {

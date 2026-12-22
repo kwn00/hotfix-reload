@@ -12,7 +12,7 @@ import { installCursors } from '../src/client/ui/sprites.ts';
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => Number(q.get(k) ?? d);
 const size = () => { applyScale(innerWidth, innerHeight, devicePixelRatio); installCursors(dotOf(scaleOf(innerWidth, innerHeight), devicePixelRatio)); }; size(); addEventListener('resize', size);
 
-const NAMES = ['푸딩', '야근하는고양이', 'kwn_00', null, '새벽3시', '똠방각하', 'merge_queen', null, '커피다섯잔', '빌드장인', 'QA봇피해다님', '야근하는고양이들과나', null, '배포금지~', 'Zz', '온콜2년차', null, '나중에할게요요요요', 'a', '초록후드티', 'ㅋㅋㅋ', '모니터네대', '반숙', null, '빌드깨짐!'];
+const NAMES = ['푸딩', '야근하는고양이', 'dev_00', null, '새벽3시', '똠방각하', 'merge_queen', null, '커피다섯잔', '빌드장인', 'QA봇피해다님', '야근하는고양이들과나', null, '배포금지~', 'Zz', '온콜2년차', null, '나중에할게요요요요', 'a', '초록후드티', 'ㅋㅋㅋ', '모니터네대', '반숙', null, '빌드깨짐!'];
 const DEATHS = [0, 1, 0, 2, 3, 0, 5, 1, 4, 2, 0, 12];
 /** i 번째 사람. 기록은 틱(1/30초)에 맞춘다 */
 function person(i: number): BoardRow {
