@@ -2,7 +2,7 @@
 // - 탄 수는 점검(git status)할 때만 담는다 (직접 세는 게임)
 // - 벽 · 책상 너머의 적 · 탄 · 탄창도 담되, 주인공 시야선 밖이면 seen=false 로 표시한다 (화면은 살짝 흐리게 그린다)
 // 판정과 점수 검증은 서버가 입력 기록을 다시 돌려서 한다 (replay.ts).
-import { State, Alarm, Enemy, EnemyKind, CHECK_TIME, ENEMY, visible, clear, pEye, score, recordTime, bossOf } from './game.ts';
+import { State, Alarm, Enemy, EnemyKind, CHECK_TIME, ENEMY, visible, clear, pEye, score, recordTime, bossOf, interactTarget } from './game.ts';
 import { ROOMS, type BossKind, type Theme } from './level.ts';
 import { GunEvent } from './gun.ts';
 
@@ -24,7 +24,9 @@ export interface AmmoView { chamber: number; mag: number | null; slots: (number 
  */
 export interface EnemyView { id: number; kind: EnemyKind; x: number; y: number; dir: 1 | -1; aim: number | null; grabbed: boolean; seen: boolean; vuln: boolean; fade: number;
   /** 남은 체력 (0~1. 맞았을 때 번쩍이고 비틀거리게) · 나를 알아챘는가 · 보스의 행동 단계 */
-  hp: number; alert: boolean; phase: Enemy['phase'] }
+  hp: number; alert: boolean; phase: Enemy['phase'];
+  /** 쏘기까지 얼마나 겨눴는가 (0~1, 쏘는 중이면 1) · 보스 단계의 남은 시간(초) */
+  wind: number; left: number }
 export interface SnapMsg {
   t: 'snap';
   p: { x: number; y: number; vy: number; ground: boolean; crouch: boolean; face: 1 | -1; hp: number; hurt: boolean; melee: boolean };
@@ -50,6 +52,8 @@ export interface SnapMsg {
    */
   gun: { magIn: boolean; open: boolean; jammed: boolean; slots: boolean[]; grip: boolean; busy: number };
   alarm: Alarm;
+  /** 지금 E 로 할 수 있는 일과 그 자리 (없으면 null) */
+  prompt: { kind: 'door' | 'locked' | 'switch' | 'mag'; x: number; y: number } | null;
   ammo: AmmoView | null;
   checking: number;
   events: GunEvent[]; log: string[];
@@ -82,6 +86,7 @@ export function snapshot(s: State): SnapMsg {
       vuln: e.kind === 'monolith' ? e.phase === 'vent' : !(e.kind === 'monday' && (e.phase === 'warp' || e.phase === 'appear')),
       fade: e.kind !== 'monday' ? 1 : e.phase === 'warp' ? r2(Math.max(0, e.phaseT / 0.6)) : e.phase === 'appear' ? r2(1 - Math.max(0, e.phaseT / 0.4)) : 1,
       hp: r2(e.hp / ENEMY[e.kind].hp), alert: e.sees || e.heard > 0, phase: e.phase,
+      wind: e.burst > 0 ? 1 : e.aimT > 0 ? r2(1 - e.aimT / ENEMY[e.kind].telegraph) : 0, left: e.kind === 'monolith' ? r2(Math.max(0, e.phaseT)) : 0,
     })),
     bullets: s.bullets.map(b => ({ id: b.id, x: r1(b.x), y: r1(b.y), vx: Math.round(b.vx), vy: Math.round(b.vy), enemy: b.enemy, seen: sees(b.x, b.y) })),
     mags: s.mags.map(m => ({ id: m.id, x: m.x, y: m.y, seen: sees(m.x, m.y - 6) })),
@@ -94,6 +99,7 @@ export function snapshot(s: State): SnapMsg {
     impacts: s.impacts.map(i => ({ x: r1(i.x), y: r1(i.y) })),
     gun: { magIn: g.mag !== null, open: g.open, jammed: g.jammed, slots: g.slots.map(v => v !== null), grip: g.grip !== null, busy: r2(g.busy) },
     alarm: s.alarm,
+    prompt: (() => { const t = s.dead > 0 || s.won ? null : interactTarget(s); return t && { kind: t.kind, x: t.x, y: t.y }; })(),
     ammo: s.checkHold >= CHECK_TIME ? { chamber: g.chamber ? 1 : 0, mag: g.mag, slots: [...g.slots], grip: g.grip } : null,
     checking: r2(Math.min(1, s.checkHold / CHECK_TIME)),
     // 적 총소리는 벽 너머에서도 들린다 (소리일 뿐 위치는 아니다)

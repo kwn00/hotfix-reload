@@ -233,6 +233,12 @@ export function newGame(seed: number): State {
 /** 이 방의 보스 (살아 있으면) */
 export const bossOf = (s: State) => s.enemies.find(e => ENEMY[e.kind].boss && e.hp > 0) ?? null;
 
+/** 받침에 맞는 조사를 붙인다 (한글이 아니면 '받침 없음'으로 본다) */
+export function josa(word: string, withBatchim: string, without: string) {
+  const c = word.charCodeAt(word.length - 1) - 0xac00;
+  return word + (c >= 0 && c < 11172 && c % 28 !== 0 ? withBatchim : without);
+}
+
 export function say(s: State, text: string) { s.log.push({ text, t: 3 }); if (s.log.length > 4) s.log.shift(); }
 
 const MSG: Partial<Record<GunEvent, string>> = {
@@ -307,17 +313,13 @@ export function step(s: State, inp: Input, dt: number): void {
     if (inp.melee && s.gun.busy <= 0) tryMelee(s);
 
     // E: 문 앞이면 문, 스위치 앞이면 불 켜고 끄기, 아니면 바닥의 탄창 줍기 (가장 가까운 것)
-    const sw = inp.interact && !touchingDoor(s) ? s.map.switches.find(w => Math.abs(w.x - p.x) < 26 && p.y - pHeight(p) < w.y + 16 && p.y > w.y - 16) : undefined;
-    if (sw) {
+    const it = inp.interact ? interactTarget(s) : null;
+    if (it?.kind === 'switch') {
       s.lights = !s.lights; s.events.push('switch');
       say(s, s.lights ? '불을 켰어요. 멀리까지 보이지만, 적도 나를 멀리서 봐요' : '불을 껐어요. 가까운 것만 보여요');
-    } else if (inp.interact && !touchingDoor(s)) {
-      let best: Mag | null = null, bd = 30;
-      for (const g of s.mags) { const d = Math.abs(g.x - p.x); if (d < bd && Math.abs(g.y - p.y) < 24) { bd = d; best = g; } }
-      if (best) {
-        if (pickupMag(s.gun, best.rounds)) { s.mags = s.mags.filter(g => g !== best); s.events.push('pickup'); say(s, '탄창을 주웠어요 (몇 발인지는 몰라요)'); }
-        else ev(s, 'no-slot');
-      }
+    } else if (it?.kind === 'mag') {
+      if (pickupMag(s.gun, it.mag.rounds)) { s.mags = s.mags.filter(g => g !== it.mag); s.events.push('pickup'); say(s, '탄창을 주웠어요 (몇 발인지는 몰라요)'); }
+      else ev(s, 'no-slot');
     }
     // 커피: 지나가면 체력 +1 (가득이면 그대로 둔다)
     for (const it of s.items) if (p.hp < PLAYER.hp && Math.abs(it.x - p.x) < 16 && Math.abs(it.y - p.y) < 28) {
@@ -325,9 +327,9 @@ export function step(s: State, inp: Input, dt: number): void {
     }
     s.items = s.items.filter(it => it.id >= 0);
     // 문 (보스방은 보스를 쓰러뜨려야 열린다)
-    if (inp.interact && touchingDoor(s) && bossOf(s)) {
-      s.events.push('locked'); say(s, `${ENEMY[bossOf(s)!.kind].label} 을(를) 먼저 쓰러뜨려야 열려요`);
-    } else if (inp.interact && touchingDoor(s)) {
+    if (it?.kind === 'locked') {
+      s.events.push('locked'); say(s, `${josa(ENEMY[bossOf(s)!.kind].label, '을', '를')} 먼저 쓰러뜨려야 열려요`);
+    } else if (it?.kind === 'door') {
       s.events.push('door');
       if (s.room + 1 >= ROOMS.length) { s.won = true; s.slowmo = false; say(s, '롤백 완료. 주말을 지켰어요!'); return; }
       enterRoom(s, s.room + 1);
@@ -379,6 +381,18 @@ export function step(s: State, inp: Input, dt: number): void {
   s.enemies = s.enemies.filter(e => e.hp > 0);
   s.alarm = s.enemies.some(e => e.sees) ? 'alarmed' : s.enemies.some(e => e.heard > 0) ? 'alert' : 'calm';
   sirenTick(s, wdt);
+}
+
+/** 지금 E 를 누르면 무엇을 하는가 (판정과 화면의 안내가 같은 규칙을 쓴다. 상태는 바꾸지 않는다) */
+export type Interact = { kind: 'door' | 'locked' | 'switch'; x: number; y: number } | { kind: 'mag'; x: number; y: number; mag: Mag };
+export function interactTarget(s: State): Interact | null {
+  const p = s.p;
+  if (touchingDoor(s)) return { kind: bossOf(s) ? 'locked' : 'door', x: p.x, y: p.y };
+  const sw = s.map.switches.find(w => Math.abs(w.x - p.x) < 26 && p.y - pHeight(p) < w.y + 16 && p.y > w.y - 16);
+  if (sw) return { kind: 'switch', x: sw.x, y: sw.y };
+  let best: Mag | null = null, bd = 30;
+  for (const g of s.mags) { const d = Math.abs(g.x - p.x); if (d < bd && Math.abs(g.y - p.y) < 24) { bd = d; best = g; } }
+  return best ? { kind: 'mag', x: best.x, y: best.y, mag: best } : null;
 }
 
 function touchingDoor(s: State) {
@@ -442,7 +456,7 @@ function kill(s: State, e: Enemy, melee: boolean) {
   s.events.push(melee ? 'takedown' : 'kill');
   s.meter = Math.min(1, s.meter + SLOWMO.killBonus);
   if (ENEMY[e.kind].boss) {
-    s.kills++; s.events.push('boss-down'); say(s, `${ENEMY[e.kind].label} 을(를) 쓰러뜨렸어요! 문이 열렸어요`);
+    s.kills++; s.events.push('boss-down'); say(s, `${josa(ENEMY[e.kind].label, '을', '를')} 쓰러뜨렸어요! 문이 열렸어요`);
     // 보스가 부른 졸개는 함께 사라진다
     for (const o of s.enemies) if (o.summoned) o.hp = 0;
     return;

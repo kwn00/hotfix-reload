@@ -116,6 +116,15 @@ export class ReplayCursor {
   }
 }
 
+/** 기록을 틱마다의 입력으로 되풀어 준다 (화면이 하던 판을 이어서 할 때). 모두 log.ticks 개다 */
+export function* inputsOf(log: ReplayLog): Generator<TickInput> {
+  let k = 0, cur: TickInput = { ...NO_INPUT }, wait = log.e[0][0] - 1;
+  for (let t = 0; t < log.ticks; t++) {
+    if (k < log.e.length && wait <= 0) { cur = unpack(log.e[k]); k++; wait = k < log.e.length ? log.e[k][0] - 1 : Infinity; } else wait--;
+    yield cur; cur = carry(cur);
+  }
+}
+
 export function replay(seed: number, log: ReplayLog): RunResult {
   const c = new ReplayCursor(seed, log);
   while (!c.run(10_000)) { /* 끝까지 */ }

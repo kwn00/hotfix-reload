@@ -50,8 +50,14 @@ export class Scene3D {
   private alarmLight = new THREE.PointLight(0xff3050, 0, 420, 1.2);
   private camPos = new THREE.Vector3(); private camLook = new THREE.Vector3(); private camInit = false;
   private slow = 0; private shake = 0; private kick = new THREE.Vector2(); private hurt = 0; private lit = 1; private time = 0;
-  /** 화면 흔들림 세기 (설정) */
+  /** 화면 흔들림 세기 (설정, 0~1) */
   shakeScale = 1;
+  /**
+   * 장면 연출: 카메라를 직접 정한다 (null = 주인공을 따라간다). x · y = 화면 가운데에 둘 시뮬레이션 자리 (y 를 비우면 방 가운데), zoom = 배율 (1 = 보통).
+   * cut 이 true 인 프레임에는 부드럽게 옮기지 않고 바로 자른다.
+   */
+  shot: { x: number; y?: number; zoom: number; cut?: boolean } | null = null;
+  private zoom = 1;
   private broken = new Set<number>();
   private bulletMesh: THREE.InstancedMesh; private enemyMesh: THREE.InstancedMesh;
   private magGeo = makeMagazine(); private cupGeo = makeCoffee(); private sirenGeo = makeSiren(); private propMat: ActorMaterial = actorMaterial('#f9e2af');
@@ -254,6 +260,8 @@ export class Scene3D {
   private moveCamera(px: number, py: number, aim: number, dt: number, keyPower: number) {
     const r = this.room!, W = r.w * TILE, H = r.h * TILE, half = this.engine.viewW / 2;
     const lookX = W <= half * 2 ? W / 2 : Math.max(half, Math.min(W - half, px + Math.cos(aim) * 70)), lookY = -H / 2;
+    if (this.shot) { this.drawShot(this.shot, dt, keyPower); return; }
+    this.zoom = 1;
     if (!this.camInit) { this.camPos.set(lookX, lookY, 0); this.camInit = true; }
     this.camPos.lerp(this.tmp2.set(lookX, lookY, 0), Math.min(1, dt * 5)); this.camLook.copy(this.camPos);
     this.shake *= Math.pow(0.001, dt); this.kick.multiplyScalar(Math.pow(0.0004, dt));
@@ -265,6 +273,22 @@ export class Scene3D {
     // 캐릭터를 비추는 큰 빛은 카메라를 따라다닌다 (그림자가 떨리지 않게 점 단위로)
     const kx = snap(this.camPos.x);
     this.key.intensity = keyPower * 0.42 * (0.35 + 0.65 * this.lit); // 캐릭터에게는 재질이 더 세게 받는다 (materials.ts)
+    this.key.target.position.set(kx, -H * 0.72, -20); this.key.position.set(kx - 260, -H * 0.72 + 520, 470); this.key.target.updateMatrixWorld();
+  }
+
+  /** 연출 카메라: 배율은 화면을 당기는 것이라 점이 커질 뿐 뭉개지지 않는다. 방 밖은 보이지 않게 묶는다 */
+  private drawShot(q: { x: number; y?: number; zoom: number; cut?: boolean }, dt: number, keyPower: number) {
+    const r = this.room!, W = r.w * TILE, H = r.h * TILE, half = this.engine.viewW / 2, k = q.cut || !this.camInit ? 1 : Math.min(1, dt * 3.2);
+    this.zoom += (q.zoom - this.zoom) * k; const see = half / this.zoom, seeH = H / 2 / this.zoom;
+    const x = W <= see * 2 ? W / 2 : Math.max(see, Math.min(W - see, q.x)), y = Math.max(seeH, Math.min(H - seeH, q.y ?? H / 2));
+    if (q.cut || !this.camInit) { this.camPos.set(x, -y, 0); this.camInit = true; } else this.camPos.lerp(this.tmp2.set(x, -y, 0), k);
+    this.shake *= Math.pow(0.001, dt); const s = this.shake * this.shakeScale, cx = this.camPos.x + snap((Math.random() - 0.5) * s), cy = this.camPos.y + snap((Math.random() - 0.5) * s);
+    const vx = Math.max(half, Math.min(Math.max(half, W - half), cx)), wx = W <= half * 2 ? W / 2 : vx;
+    // 그리는 창은 방 전체 높이 그대로 두고, 늘릴 때 (cx, cy) 를 가운데로 당긴다
+    const f = (c: number, z: number) => (z <= 1.0001 ? 0.5 : (c * z - 0.5) / (z - 1));
+    this.camLook.copy(this.camPos);
+    this.engine.look({ cx: wx, cy: -H / 2, eyeX: wx, eyeY: -H / 2 + 46, zoom: this.zoom, focusX: f((cx - wx) / (half * 2) + 0.5, this.zoom), focusY: f((-H / 2 - cy) / H + 0.5, this.zoom) });
+    const kx = snap(wx); this.key.intensity = keyPower * 0.42 * (0.35 + 0.65 * this.lit);
     this.key.target.position.set(kx, -H * 0.72, -20); this.key.position.set(kx - 260, -H * 0.72 + 520, 470); this.key.target.updateMatrixWorld();
   }
 
