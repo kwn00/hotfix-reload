@@ -41,7 +41,7 @@ export class Title {
     this.col.append(this.logo.root, this.tag,
       el('div.req', el('div.rq1', sprite(ICON.note), el('span', '승인 요청 1건'), el('i.badge', '1')), el('div.rq2', this.reqName, this.moreBtn), this.more, this.start), this.pend,
       el('nav.menu', this.resume, pair(item('장전 연습', on.practice), item('복구 순위', on.board)), pair(item('사건 기록', on.codex), this.news), pair(item('설정', on.settings), this.story), pair(this.replay)), this.status);
-    this.status.setAttribute('role', 'status'); this.pendText.setAttribute('role', 'status');
+    this.status.setAttribute('role', 'status'); this.pendText.setAttribute('role', 'status'); this.pend.tabIndex = -1;
     const side = el('div.tside', this.bestBox, this.last, this.lastBtn, this.server, el('p.ver', `v${APP_VERSION}`));
     this.root.append(el('div.tmain', this.col, side), el('div.tfoot', el('p', '배포 = 새 버전 내보내기 · 롤백 = 내보내기 전으로 되돌리기 · 온콜 = 고장 나면 달려가는 당번'),
       el('p', '남은 탄은 화면에 안 나와요. 직접 세세요. 두 방 맞으면 그 방 처음부터.')));
@@ -87,7 +87,10 @@ export class Title {
     }
     const n = this.news.querySelector<HTMLElement>('.mn')!; text(n, o.news ? 'NEW' : ''); n.classList.toggle('new', o.news); show(this.replay, o.replay);
     this.none = o.pending === 'no'; if (!this.none) { this.slot = true; this.told = ''; }
-    show(this.pend, !this.none || !!this.told); show(this.retry, o.pending === 'waiting');
+    show(this.pend, !this.none || !!this.told); 
+    const at = document.activeElement === this.retry; show(this.retry, o.pending === 'waiting');
+    if (o.pending === 'waiting') { if (document.activeElement === this.pend) this.retry.focus({ preventScroll: true }); }
+    else if (at) this.pend.focus({ preventScroll: true }); // 누른 단추가 사라져도 화살표가 듣게. 시작 단추로는 옮기지 않는다 (Enter 를 또 누르면 새 판이 열린다)
     text(this.pendText, this.none ? this.told : o.pending === 'sending' ? '기록을 확인받는 중이에요' : '서버에 올리지 못한 완주 기록이 있어요'); this.fit();
   }
   /** 올린 기록의 답. 남은 기록이 없으면 노란 줄이 있던 그 자리에 적는다: 줄이 사라지고 아래에 글이 생기면 메뉴가 손 밑에서 움직인다 */

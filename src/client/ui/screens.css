@@ -143,7 +143,7 @@
 .mi.resume:is(:hover, :focus) { background: var(--yellow); }
 .pend {
   display: flex; align-items: center; justify-content: space-between; gap: calc(var(--p) * 6); padding: calc(var(--p) * 3) calc(var(--p) * 6); font: var(--fs);
-  color: var(--ink); background: var(--yellow); min-height: calc(var(--p) * 21); /* 단추가 없어져도 그대로 */
+  color: var(--ink); background: var(--yellow); min-height: calc(var(--p) * 21); /* 단추가 없어져도 그대로 */ outline: none;
 }
 .tstatus { font: var(--fb); color: var(--yellow); }
 .tside {
