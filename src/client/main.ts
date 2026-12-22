@@ -1,254 +1,366 @@
-// 화면: 게임을 브라우저에서 직접 돌리고(지연 없음) three.js 로 그린다.
-// 틱마다의 입력을 기록해 두었다가, 판이 끝나면 서버로 보낸다. 서버는 같은 시드로 처음부터 다시 돌려 점수를 검증한다.
-import type { SnapMsg, RoomMsg } from '../shared/protocol.ts';
-import { roomMsg, snapshot } from '../shared/protocol.ts';
-import { TICK, type Action } from '../shared/game.ts';
+// 화면의 흐름: 타이틀 → (장전 연습) → 프롤로그 → 판 → 막 사이 → 결말 → 장애 보고서.
+// 게임은 브라우저에서 돈다(지연 없음). 틱마다의 입력을 기록해 두었다가 판이 끝나면 서버로 보내 확인받는다 (session.ts · ui/verdict.ts).
+// 카드 · 멈춤 · 타격 멈춤은 모두 '틱을 늦게 돌리는 것'으로만 만든다. 진짜 판의 시뮬레이션 상태는 화면이 절대 바꾸지 않는다.
+import type { SnapMsg } from '../shared/protocol.ts';
+import { ENEMY, TICK } from '../shared/game.ts';
 import { APP_VERSION } from '../shared/releases.ts';
-import { Runner, type TickInput } from '../shared/runner.ts';
-import { Recorder } from '../shared/replay.ts';
+import type { Mode, Shot, UiSound } from './contracts.ts';
 import { audio } from './audio/index.ts';
-import { initNews } from './news.ts';
-import { Scene3D } from './scene.ts';
-import { GunRig } from './rig.ts';
 import { Guide } from './guide.ts';
-import { keyName, PREVENT } from './keys.ts';
 import { fmtRecord } from './format.ts';
+import { PREVENT } from './keys.ts';
+import { hasNews, openNews } from './news.ts';
+import { Practice } from './practice.ts';
+import { GunRig } from './rig.ts';
+import { Scene3D } from './scene.ts';
+import { readSaved, Session, type SavedRun } from './session.ts';
+import { AutoQuality, loadSettings, storeSettings, volumesOf, type Settings } from './settings.ts';
+import {
+  ACT_CARD, BOSS_CARD, ClockMarks, COOKIES, deathText, Director, ending, interlude, PROLOGUE, PROLOGUE_AGAIN, PRO_WAIT, realShort, restartPercent, ROOM_INFO, Stage,
+  wallClock
+} from './story/index.ts';
+import { Backdrop } from './ui/backdrop.ts';
+import { aimAngle, bringBack, Ticket } from './ui/boot.ts';
+import { Cards } from './ui/cards.ts';
+import { openCodex, openControls } from './ui/codexview.ts';
+import { Console } from './ui/console.ts';
+import { ask, type Dialog } from './ui/dialog.ts';
+import { $, beep, cls, show, text } from './ui/dom.ts';
+import { Culprit, newLines, quiet } from './ui/feed.ts';
+import { Hud } from './ui/hud.ts';
+import { HOLD, Input } from './ui/input.ts';
+import { wake, type Start } from './ui/net.ts';
+import { openPause } from './ui/pause.ts';
+import { applyScale, dotOf, scaleOf } from './ui/px.ts';
+import { Result } from './ui/result.ts';
+import { SceneView } from './ui/sceneview.ts';
+import { openSettings } from './ui/settingsview.ts';
+import { installCursors } from './ui/sprites.ts';
+import { get, getJson, K, NameSet, set } from './ui/store.ts';
+import { Title } from './ui/title.ts';
+import { pendingRun, resend, Verdict } from './ui/verdict.ts';
+import { Wait } from './ui/wait.ts';
+import { World } from './ui/world.ts';
 
-const $ = (id: string) => document.getElementById(id)!;
-const cv = $('c') as HTMLCanvasElement;
-const title = $('title'), hud = $('hud'), statusEl = $('status'), bestEl = $('best');
-const startBtn = $('start') as HTMLButtonElement;
-initNews();
+/** 개발 모드의 시험용 표시: 이야기 · 카드 없이 바로 판으로 들어간다 */
+const FAST = import.meta.env.DEV && get(K.skip) === '1';
+const cv = $<HTMLCanvasElement>('c'), rigCv = $<HTMLCanvasElement>('rig'), band = $('letterbox'), layer = $('ui'), live = $('live'), cross = $('crosshair');
+const settings = loadSettings(), auto = new AutoQuality(), input = new Input(settings);
+const scene = new Scene3D(cv), rig = new GunRig(rigCv), backdrop = new Backdrop(scene);
+const met = new NameSet(K.codex), cardsSeen = new NameSet(K.cards);
+const hud = new Hud(layer), chat = new Console(layer), world = new World(layer), cards = new Cards(layer), view = new SceneView(document.body), wait = new Wait(document.body);
+const guide = new Guide(), culprit = new Culprit(); guide.done = getJson(K.learned, {}, x => typeof x === 'object' && x !== null);
+const director = new Director(l => { chat.chat(l); say(`${l.text}`); }, id => met.add(id), { getItem: get, setItem: (k, v) => { set(k, v); } });
 
-const scene = new Scene3D(cv);
-const rigCv = $('rig') as HTMLCanvasElement;
-const rig = new GunRig(rigCv);
-const letterbox = $('letterbox');
-letterbox.style.visibility = 'hidden';
-rigCv.style.visibility = 'hidden';
+// ---------- 상태 ----------
+let mode: Mode = 'title', run: Session | null = null, prac: Practice | null = null, verdict: Verdict | null = null, attempt = 0, marks = new ClockMarks();
+/** 틱을 멈추고 카드를 보여 주는 중. min 이 지나면 키를 받고(needInput) 또는 저절로(auto) 풀린다. closing = 카드를 걷고 카메라가 돌아오는 중 */
+interface Hold { kind: 'room' | 'act' | 'boss' | 'respawn' | 'ready'; t: number; min: number; auto: boolean; closing: number; seen: boolean }
+let hold: Hold | null = null, paused: { from: Mode; dlg: Dialog } | null = null, stop = 0, acc = 0, sceneDone: (() => void) | null = null;
+/** 이번 프레임까지 쌓인 사건 · 화염 · 맞은 자리 (틱 여러 번에 걸친 것) */
+let events: string[] = [], flashes: SnapMsg['flashes'] = [], impacts: SnapMsg['impacts'] = [];
+const sim = (): Session | Practice | null => prac ?? run;
+const aim = (s: Session | Practice) => aimAngle(s.runner.state.p, input.mouse, scene, cv);
+const say = (t: string) => text(live, t);
+const motionOff = () => settings.motion === 'on' || (settings.motion === 'system' && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-/** 지금 판: 진행기 · 입력 기록 · 서버가 준 판 토큰 (없으면 이번 판은 점수가 기록되지 않는다) */
-let runner: Runner | null = null;
-let recorder: Recorder | null = null;
-let token: string | null = null;
-let paused = false;
-let room: RoomMsg | null = null;
-let snap: SnapMsg | null = null, prev: SnapMsg | null = null;
-let playing = false;
-const guide = new Guide();
+function go(m: Mode) {
+  const full = (x: Mode) => x === 'title' || x === 'result', was = mode; mode = m; document.body.dataset.mode = m;
+  if (full(m) !== full(was) || m === 'scene' || was === 'scene') resize();
+}
+function apply(s: Settings, k?: keyof Settings) {
+  storeSettings(s); audio.volumes(volumesOf(s)); scene.shakeScale = motionOff() ? 0 : s.shake / 100; scene.calm = s.calm;
+  if (!k || k === 'quality' || k === 'v') scene.setQuality(s.quality === 'auto' ? auto.level : s.quality);
+  document.body.dataset.cross = String(s.cross); cls(document.body, 'still', motionOff()); cls(document.body, 'softflash', s.calm); director.setEnabled(s.story);
+  title.setStory(s.story);
+  if (k === 'story' && !s.story) chat.clear();
+}
 
-function best(): number { try { return Number(localStorage.getItem('hr-best') || 0); } catch { return 0; } }
-function saveBest(v: number) { try { if (v > best()) localStorage.setItem('hr-best', String(v)); } catch { /* 무시 */ } }
-function showBest() { const b = best(); bestEl.textContent = b ? `최고 점수 ${b}` : ''; }
-showBest();
-
+// ---------- 크기 ----------
 const slotBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#slots button'));
 function resize() {
-  scene.resize(cv.clientWidth, cv.clientHeight);
-  rig.resize(rigCv.clientWidth, rigCv.clientHeight, letterbox.clientHeight);
+  const dot = dotOf(scaleOf(innerWidth, innerHeight), devicePixelRatio); applyScale(innerWidth, innerHeight, devicePixelRatio); installCursors(dot);
+  // 총 · 칸 · 글은 16:9 안에 모은다 (넓은 화면에서 양 끝으로 흩어지지 않게)
+  const side = Math.max(0, Math.round((innerWidth - innerHeight * 16 / 9) / 2)); document.documentElement.style.setProperty('--side', `${side}px`);
+  title.resize(innerWidth, innerHeight, dot, side);
+  scene.resize(cv.clientWidth, cv.clientHeight); rig.resize(rigCv.clientWidth, rigCv.clientHeight, band.clientHeight);
   slotBtns.forEach((b, i) => { const p = i < 4 ? rig.layout.slots[i] : rig.layout.grip; b.style.left = `${p.x}px`; });
-}
-addEventListener('resize', resize); resize();
-
-function stop() {
-  document.body.classList.remove('playing'); playing = false; runner = null; recorder = null; room = snap = prev = null;
-  hud.classList.add('hidden'); rigCv.style.visibility = 'hidden'; letterbox.style.visibility = 'hidden'; title.classList.remove('hidden');
+  const [, , c, d] = rig.layout.slots, l = side + d.x + (d.x - c.x), r = side + rig.layout.grip.x - (d.x - c.x) * 0.7; chat.layout(l, r); hud.layout(l, r);
 }
 
-/** 판이 끝났다: 기록을 서버로 보내 검증받는다 */
-let finishing = false;
-let resultText = '';
-async function finish(s: SnapMsg) {
-  if (finishing || !recorder) return;
-  finishing = true;
-  const log = recorder.log();
-  resultText = token ? '점수를 검증하는 중…' : '서버에 연결하지 못해 이번 판은 점수가 기록되지 않아요';
-  let verified: number | null = null;
-  if (token) {
-    try {
-      const r = await fetch('/api/run/finish', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Run-Token': token }, body: JSON.stringify({ log }) });
-      const j = await r.json() as { ok?: boolean; score?: number; saved?: boolean; error?: string };
-      if (r.ok && j.ok && typeof j.score === 'number') {
-        verified = j.score;
-        resultText = j.saved === false ? `검증된 점수 ${j.score} (서버에 저장하지는 못했어요)` : `검증된 점수 ${j.score}`;
-      }
-      else resultText = `점수를 검증하지 못했어요 (${typeof j.error === 'string' ? j.error.slice(0, 60) : r.status})`;
-    } catch { resultText = '서버에 연결하지 못해 점수를 검증하지 못했어요'; }
-  }
-  if (verified !== null) saveBest(verified);
-  showBest();
-  statusEl.textContent = `지난 판: ${verified !== null ? `검증된 점수 ${verified}` : `점수 ${s.score} (검증 안 됨)`}`;
-  setTimeout(() => { finishing = false; resultText = ''; stop(); }, 5000);
-}
-
-startBtn.addEventListener('click', async () => {
-  startBtn.disabled = true; statusEl.textContent = '판을 준비하는 중…';
-  // 서버가 시드를 정하고 서명한 판 토큰을 준다. 실패해도 플레이는 할 수 있다 (점수만 기록되지 않음)
-  let seed = Math.floor(Math.random() * 2 ** 31);
-  token = null;
-  try {
-    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 70_000);
-    const r = await fetch('/api/run/start', { method: 'POST', signal: ctl.signal });
-    clearTimeout(timer);
-    if (r.ok) {
-      const j = await r.json() as { token?: unknown; seed?: unknown; version?: unknown };
-      // 서버가 새 버전이면 이 화면(옛 버전)으로 한 판은 검증할 수 없다: 새로고침을 권한다
-      if (typeof j.version === 'string' && j.version !== APP_VERSION) {
-        statusEl.textContent = '새 버전이 나왔어요. 새로고침(F5)한 뒤 시작해 주세요.'; startBtn.disabled = false; return;
-      }
-      if (typeof j.token === 'string' && Number.isInteger(j.seed)) { token = j.token; seed = j.seed as number; }
-    }
-  } catch { /* 오프라인으로 진행 */ }
-  runner = new Runner(seed); recorder = new Recorder();
-  room = null; snap = prev = null; acc = 0; paused = false; finishing = false; resultText = '';
-  frameEvents = []; frameFlashes = []; frameImpacts = [];
-  if (!token) runner.state.log.push({ text: '서버에 연결하지 못해 이번 판은 점수가 기록되지 않아요', t: 5 });
-  playing = true; document.body.classList.add('playing'); rig.reset(); guide.reset();
-  title.classList.add('hidden'); hud.classList.remove('hidden'); rigCv.style.visibility = 'visible'; letterbox.style.visibility = 'visible'; resize();
-  statusEl.textContent = '';
-  startBtn.disabled = false;
+// ---------- 타이틀 ----------
+const saved = (): SavedRun | null => readSaved(get(K.run), APP_VERSION, Date.now());
+const title = new Title({
+  start: () => {
+    const s = saved();
+    if (!s) { offer(); return; }
+    ask('하던 판이 있어요', [`${s.room} · ${fmtRecord(s.record)}`, '새로 시작하면 하던 판은 지워져요.'], [
+      { label: '이어서 하기', on: () => void resumeRun(s), go: true }, { label: '새로 시작', on: offer },
+    ]);
+  },
+  resume: () => { const s = saved(); if (s) void resumeRun(s); else toTitle(); },
+  practice: () => startPractice('title'), codex: () => openCodex(met), settings: () => openSettings(settings, apply), news: () => openNews(() => toTitle(false)),
+  story: () => { settings.story = !settings.story; apply(settings, 'story'); },
+  replay: () => play(PROLOGUE, () => toTitle()),
+  retry: () => {
+    const p = pendingRun(); if (!p) { title.setPending(false); return; } title.say('기록을 올리는 중…');
+    void resend(p).then(t => { title.setPending(!!pendingRun()); title.say(t); });
+  },
 });
+document.body.append(title.root);
+function toTitle(reset = true) {
+  if (reset) { run = null; prac = null; verdict = null; hold = null; scene.shot = null; backdrop.open('23:46'); go('title'); }
+  title.open({ saved: saved(), pending: !!pendingRun(), news: hasNews(), story: settings.story, replay: !!get(K.story) && PROLOGUE.length > 0 });
+}
 
-// 탭을 떠나거나 창이 가려지면 멈춘다 (혼자 하는 판이라 멈춰도 된다. 멈춘 시간은 기록에 들어가지 않는다)
-document.addEventListener('visibilitychange', () => { if (document.hidden && playing) paused = true; });
-addEventListener('blur', () => { if (playing) paused = true; });
+// ---------- 판 시작 ----------
+/** 처음 온 사람에게는 장전 연습을 한 번 권한다 */
+function offer() {
+  if (FAST || get(K.practice)) { begin(); return; }
+  set(K.practice, '0');
+  ask('총은 직접 장전해요', ['탄창을 빼고, 쥐고, 꽂고, 슬라이드를 당겨요.', '1분만 연습해 볼까요? 언제든 건너뛸 수 있어요.'], [
+    { label: '연습하기', on: () => startPractice('run'), go: true }, { label: '바로 시작', on: begin },
+  ]);
+}
+/** 시작: 토큰을 청해 두고 프롤로그를 보여 준 뒤 판을 연다 */
+function begin() {
+  title.busy(true); set(K.run, null); const t = ticket = new Ticket();
+  const ready = (s: Start) => {
+    wait.close(); if (s.kind !== 'old') { launch(new Session(s.kind === 'ok' ? s.seed : Math.floor(Math.random() * 2 ** 31), s.kind === 'ok' ? s.token : null)); return; }
+    toTitle(); ask('새 버전이 나왔어요', ['새로고침하면 바로 할 수 있어요.'], [{ label: '새로고침', on: () => location.reload(), go: true }]);
+  };
+  // 한 번 끝까지 깬 사람에게는 한 장만, 처음 온 사람에게는 일곱 장. 네 번째 장(배포 99%)에서 서버를 기다린다
+  const shots = FAST || !settings.story ? [] : get(K.cleared) ? PROLOGUE_AGAIN : get(K.story) ? [] : PROLOGUE;
+  stage.gate = shots.length ? 'pro.4' : null; t.then(() => stage.open());
+  play(shots, () => {
+    if (shots.length) set(K.story, '1');
+    if (!t.ready) wait.open(() => t.giveUp(), () => { t.drop(); wait.close(); toTitle(); });
+    t.then(ready);
+  });
+}
+let ticket: Ticket | null = null, stuckT = 0;
+async function resumeRun(v: SavedRun) {
+  title.busy(true); const back = await bringBack(v, n => title.say(`하던 자리로 돌아가는 중… ${n}%`));
+  marks = back.marks; launch(back.run, true);
+}
+function launch(s: Session, again = false) {
+  title.close(); prac = null; run = s; attempt = 0; verdict = null; if (!again) marks = new ClockMarks(); clearFrame(); chat.clear(); guide.reset(); culprit.reset();
+  director.reset(s.room.room);
+  if (!s.token) chat.log('서버 없이 시작했어요. 이번 판은 기록이 남지 않아요');
+  save(); enter();
+}
+const save = () => { if (run && !run.won && !run.snap.won) set(K.run, JSON.stringify(run.save(APP_VERSION, Date.now()))); };
+function clearFrame() { events = []; flashes = []; impacts = []; acc = 0; stop = 0; input.clear(); }
+
+// ---------- 방 ----------
+/** 진짜 시각의 시 · 분 */
+const hhmm = (record: number) => realShort(record).split(' ')[1];
+/** 방에 들어왔다: 무대를 세우고 카드를 보여 준다 */
+function enter() {
+  const s = run!, r = s.room; scene.shot = null; scene.setRoom(r); scene.cityClock(hhmm(s.snap.record)); rig.reset(); world.reset(); guide.reset(); culprit.reset();
+  clearFrame(); attempt = 0; go('play'); director.enter(r.room, 0);
+  if (FAST) return;
+  const kind = r.boss ? 'boss' : r.intro ? 'act' : 'room', id = kind === 'boss' ? r.boss! : `act${r.act}`, seen = kind === 'room' || !cardsSeen.add(id);
+  const c = kind === 'boss' ? BOSS_CARD[r.boss!] : kind === 'act' ? ACT_CARD[r.act as 1 | 2 | 3] : {
+    over: `벽시계 ${wallClock(s.snap, r.room, marks).text}`, title: r.name, sub: ROOM_INFO[r.room]?.goal ?? ''
+  };
+  hold = { kind, t: 0, min: kind === 'room' ? 0.6 : seen ? 0.7 : 1.6, auto: false, closing: 0, seen }; cards.open(kind, c); say(`${c.title}. ${c.sub}`); go('hold');
+}
+function release() { if (!hold || hold.closing) return; hold.closing = 0.001; cards.close(); scene.shot = null; input.clear(false); }
+function holdFrame(dt: number) {
+  const h = hold!; h.t += dt;
+  if (h.closing) { h.closing += dt; if (h.closing > (h.kind === 'boss' ? 0.4 : 0.12)) { hold = null; acc = 0; go(prac ? 'practice' : 'play'); } return; }
+  // 보스: 카메라가 천천히 보스에게 갔다가, 누르면 돌아온다
+  const b = h.kind === 'boss' ? run!.snap.enemies.find(e => ENEMY[e.kind].boss) : null; if (b && h.t > 0.12) scene.shot = { x: b.x, y: b.y - ENEMY[b.kind].h * 0.6, zoom: 1.5 };
+  cards.frame(dt, !h.auto && h.t > h.min); if (h.auto && h.t > h.min) release();
+}
+function nextRoom(from: number) {
+  clearFrame(); save(); const shots = interlude(from, run!.splits[from] ?? 0) ?? []; for (const s of shots) director.saw(s.id);
+  play(settings.story && !FAST ? shots : [], enter);
+}
+function won() {
+  clearFrame(); verdict = new Verdict(run!, marks, showVerdict); const e = ending(verdict.sum); for (const s of e.shots) director.saw(s.id);
+  play(settings.story && !FAST ? e.shots : [], () => {
+    roof(); go('result'); result.open(verdict!.sum, verdict!.report(), verdict!.verify, extra()); say(`장애 보고서. 복구 시간 ${fmtRecord(verdict!.sum.record)}`);
+  });
+}
+
+// ---------- 이야기 장면 ----------
+const stage = new Stage(scene, {
+  line: l => { view.line(l); if (l) say(l.text); }, shot: (s, i, n) => view.shot(s, i, n),
+  end: () => { const f = sceneDone; sceneDone = null; view.close(); scene.shot = null; f?.(); },
+});
+function play(shots: Shot[], done: () => void) { title.close(); if (!shots.length) { done(); return; } sceneDone = done; go('scene'); view.open(); stage.play(shots); }
+view.skip.addEventListener('click', () => { beep.play('back'); stage.skip(); });
+const nextLine = () => { if (view.finish()) { beep.play('tick'); stage.next(); } };
+
+// ---------- 결과 ----------
+/** 보고서 뒤의 옥상: 전광판에 되돌린 시각을 띄운다 */
+const roof = () => backdrop.open(hhmm(verdict!.sum.record));
+const extra = () => ({ best: verdict!.before, cookie: !!get(K.cookie) && COOKIES.length > 0, why: verdict!.why, newBest: verdict!.newBest });
+function showVerdict() { if (result.isOpen && verdict) result.update(verdict.sum, verdict.report(), verdict.verify, extra()); }
+/** 처음 완주했을 때 한 번은 쿠키를 보고 나간다 */
+function leave(then: () => void) {
+  result.close(); if (get(K.cookie) || !settings.story || !COOKIES.length) { then(); return; }
+  set(K.cookie, '1'); for (const s of COOKIES) director.saw(s.id); play(COOKIES, then);
+}
+const result = new Result({
+  again: () => leave(begin), home: () => leave(() => toTitle()), codex: () => openCodex(met), retry: () => verdict?.retry(),
+  cookie: () => { result.close(); play(COOKIES, () => { roof(); go('result'); show(result.root, true); }); },
+});
+document.body.append(result.root);
+
+// ---------- 장전 연습 ----------
+function startPractice(then: 'run' | 'title') {
+  title.close(); run = null; prac = new Practice(); hold = null; after = then; clearFrame(); chat.clear(); world.reset(); scene.shot = null; scene.setRoom(prac.room);
+  rig.reset(); go('practice');
+}
+let after: 'run' | 'title' = 'title';
+function endPractice(skip: boolean) {
+  const p = prac!; set(K.practice, '1'); hud.setPractice(null); clearFrame();
+  if (skip) { if (after === 'run') begin(); else toTitle(); return; }
+  beep.play('win'); go('pause'); let picked = false; const pick = (f: () => void) => () => { picked = true; f(); };
+  ask('연습 끝!', [`탄창을 빼고 다시 쏠 수 있기까지 ${p.reload.toFixed(1)}초 걸렸어요.`, '익숙해지면 1.3초까지 줄어요.'], [
+    { label: '승인하고 시작하기', on: pick(begin), go: true }, { label: '한 번 더', on: pick(() => startPractice(after)) },
+  ], () => { if (!picked) toTitle(); });
+}
+
+// ---------- 멈춤 ----------
+function pause() {
+  if (paused || !(mode === 'play' || mode === 'hold' || mode === 'practice')) return;
+  const from = mode, s = run?.snap, line = s && run ? `${run.room.name} · 스톱워치 ${fmtRecord(s.record)} · 고친 것 ${s.kills} · 되살리기 ${s.deaths}` : ''; input.clear();
+  go('pause'); beep.play('back');
+  const quit = (t: string, l: string[], yes: string, f: () => void) => ask(t, l, [
+    { label: '돌아가기', on: () => { /* 멈춤 메뉴로 */ }, go: true }, { label: yes, on: () => { paused = null; dlg.leave(); cards.hide(); hold = null; f(); } },
+  ]);
+  const dlg = openPause(line, !!prac, {
+    resume: () => {
+      paused = null; if (from === 'hold' && hold && hold.kind !== 'ready') { go('hold'); return; }
+      hold = { kind: 'ready', t: 0, min: motionOff() ? 0.3 : 0.6, auto: true, closing: 0, seen: true }; go('hold');
+    },
+    controls: openControls, settings: () => openSettings(settings, apply),
+    restart: () => quit('처음부터 다시 할까요?', ['지금까지 한 것은 지워져요.'], '처음부터 다시', begin),
+    quit: () => {
+      if (prac) { paused = null; endPractice(true); return; } save();
+      quit('타이틀로 나갈까요?', ['하던 판은 이 브라우저에 두 시간 반 동안 남아요.', '타이틀에서 이어서 할 수 있어요.'], '타이틀로', () => toTitle());
+    },
+  });
+  paused = { from, dlg };
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); pause(); } });
+addEventListener('blur', () => { input.clear(); if (!FAST) pause(); });
+addEventListener('pagehide', save);
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => apply(settings, 'motion'));
+const small = matchMedia('(max-width: 767px)'); small.addEventListener('change', () => { if (small.matches) pause(); });
 
 // ---------- 입력 ----------
-const held = new Set<string>();
-const mouse = { x: innerWidth / 2, y: innerHeight / 2 };
-const once = { fire: false, melee: false, jump: false, interact: false, act: null as Action | null };
-const KEY_ACT: Record<string, Action> = { eject: 'eject', insert: 'insert', rack: 'rack', stow: 'stow', grab1: 'grab1', grab2: 'grab2', grab3: 'grab3', grab4: 'grab4' };
-
-function press(k: string) {
-  if (k === 'jump') once.jump = true;
-  else if (k === 'interact') once.interact = true;
-  else if (k === 'melee') once.melee = true;
-  else if (k === 'guide') guide.toggle();
-  else if (KEY_ACT[k]) once.act = KEY_ACT[k];
-}
-// held 에는 게임의 이름(left · crouch · slowmo …)을 담는다. 키는 눌린 자리(e.code)로 읽는다 (keys.ts)
+for (const k of ['pointerdown', 'keydown'] as const) addEventListener(k, () => audio.unlock(), { capture: true });
 addEventListener('keydown', e => {
-  if (!playing) return;
-  if (e.code === 'Escape' || e.code === 'KeyP') { paused = !paused; held.clear(); return; }
-  // 멈춤을 푸는 키는 게임 입력으로 쓰지 않는다 (Space 로 풀었는데 슬라이드까지 당겨지지 않게)
-  if (paused) { paused = false; held.clear(); return; }
-  const k = keyName(e.code);
-  if (PREVENT.has(e.code)) e.preventDefault();
-  if (!k) return;
-  if (!held.has(k) && !e.repeat) press(k);
-  held.add(k);
+  if (e.code === 'KeyM' && !e.repeat) { settings.mute = !settings.mute; apply(settings, 'mute'); chat.log(settings.mute ? '소리를 껐어요 (M)' : '소리를 켰어요 (M)'); return; }
+  if (document.querySelector('dialog[open]')) return;
+  if (mode === 'scene') {
+    if (e.code === 'Escape') { beep.play('back'); stage.skip(); return; }
+    const press = e.target instanceof HTMLButtonElement && (e.code === 'Enter' || e.code === 'Space'); // 단추를 누른 것
+    if (!e.repeat && !press) { nextLine(); e.preventDefault(); } return;
+  }
+  if (mode === 'title') { if (e.code.startsWith('Arrow')) title.start.focus(); return; }
+  if (mode === 'result') { result.finish(); return; }
+  if (e.code === 'Escape' || e.code === 'KeyP' || e.code === 'Slash') { e.preventDefault(); pause(); return; }
+  if (e.code === 'Enter' && mode === 'practice') { e.preventDefault(); endPractice(true); return; }
+  if (PREVENT.has(e.code)) e.preventDefault(); const k = input.down(e);
+  // 카드: 새로 누른 키, 또는 계속 누르고 있던 걷기 키로 시작한다
+  if (mode === 'hold' && hold && !hold.auto && hold.t > hold.min && (!e.repeat || (k !== null && HOLD.has(k)))) release();
 });
-addEventListener('keyup', e => { const k = keyName(e.code); if (k) held.delete(k); });
-addEventListener('blur', () => held.clear());
-const crossEl = $('crosshair');
+addEventListener('keyup', e => input.up(e));
 addEventListener('mousemove', e => {
-  mouse.x = e.clientX; mouse.y = e.clientY;
-  crossEl.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+  input.mouse.x = e.clientX; input.mouse.y = e.clientY; cross.style.transform = `translate(${Math.round(e.clientX)}px, ${Math.round(e.clientY)}px)`;
 });
-cv.addEventListener('mousedown', e => {
-  if (!playing) return;
-  if (paused) { paused = false; return; }
-  if (e.button === 2) { once.melee = true; return; }
-  once.fire = true;
-  rig.trigger(); audio.unlock(); audio.trigger();
-  // 누르는 순간 조준점이 반응한다
-  crossEl.classList.add('fire'); setTimeout(() => crossEl.classList.remove('fire'), 90);
+// 창 전체에서 받는다: 아래 띠 위에서 눌러도 총이 나간다 (단추 · 창 위에서는 아니다)
+addEventListener('mousedown', e => {
+  if ((e.target as Element | null)?.closest?.('button, dialog, input, .title, .result, .waiting')) return;
+  if (mode === 'scene') { nextLine(); return; }
+  if (mode === 'hold') { if (hold && !hold.auto && hold.t > hold.min) release(); return; }
+  if (mode !== 'play' && mode !== 'practice') return;
+  if (e.button === 2) { input.press('melee'); return; } if (e.button !== 0) return;
+  input.press('fire'); rig.trigger(); audio.trigger(); cls(cross, 'fire', true); setTimeout(() => cls(cross, 'fire', false), 90); // 누르는 순간 조준점이 반응한다
 });
-cv.addEventListener('contextmenu', e => e.preventDefault());
-// 칸 이름을 누르면 그 칸의 탄창을 쥔다. grip 을 누르면 쥔 탄창을 총에 꽂는다
-for (const b of slotBtns) {
-  const k = b.dataset.slot!;
-  const go = (e: Event) => { e.preventDefault(); if (!playing) return; if (paused) { paused = false; return; } once.act = k === 'grip' ? 'insert' : (`grab${k}` as Action); };
-  b.addEventListener('mousedown', go);
-}
-
-function currentAim(): number {
-  if (!runner) return 0;
-  const p = runner.state.p;
-  const gx = p.x, gy = p.y - (p.crouch ? 18 : 36);
-  const w = scene.screenToWorld(mouse.x, mouse.y, cv.clientWidth, cv.clientHeight);
-  return Math.atan2(w.y - gy, w.x - gx);
-}
-
-// ---------- HUD ----------
-const upEl = $('uptime'), focusEl = $('focus'), alarmEl = $('alarm'), roomEl = $('roomname'), statsEl = $('stats'), checkEl = $('check');
-const logEl = $('log'), centerEl = $('center'), slowEl = $('slowfx');
-const timerEl = $('timer'), bossBar = $('bossbar'), bossName = $('bossname'), bossHp = $('bosshp'), actCard = $('actcard');
-const fmt = fmtRecord;
-const ALARM = { calm: '정상', alert: '경고', alarmed: '장애' } as const;
-let lastLog = '';
-function hudUpdate(s: SnapMsg) {
-  upEl.textContent = `${Math.round(Math.max(0, s.p.hp) / 2 * 100)}%`;
-  focusEl.textContent = `${Math.round(s.meter * 100)}%`;
-  alarmEl.textContent = ALARM[s.alarm]; alarmEl.className = `alarm ${s.alarm}`;
-  roomEl.textContent = room ? `${room.name} (${room.room + 1}/${room.rooms})` : '';
-  statsEl.textContent = `처치 ${s.kills} · 재시도 ${s.deaths}`;
-  timerEl.textContent = `⏱ ${fmt(s.record)}`;
-  bossBar.classList.toggle('hidden', !s.boss);
-  if (s.boss) { bossName.textContent = s.boss.name; bossHp.style.width = `${(s.boss.hp / s.boss.max) * 100}%`; }
-  slotBtns.forEach((b, i) => b.classList.toggle('empty', i < 4 ? !s.gun.slots[i] : !s.gun.grip));
-  if (s.ammo) {
-    const a = s.ammo, f = (v: number | null) => (v === null ? '-' : String(v));
-    checkEl.textContent = `$ git status\n약실 ${a.chamber} · 탄창 ${f(a.mag)} · 손 ${f(a.grip)}\n칸 [${a.slots.map(f).join(', ')}]`;
-  } else checkEl.textContent = s.checking > 0 ? '$ git status' + '.'.repeat(Math.ceil(s.checking * 4)) : '';
-  const lg = s.log.join('\n');
-  if (lg !== lastLog) { lastLog = lg; logEl.replaceChildren(...s.log.map(t => { const d = document.createElement('div'); d.textContent = t; return d; })); }
-  centerEl.className = s.won ? 'good' : s.dead ? 'bad' : paused ? '' : '';
-  centerEl.textContent = s.won ? `롤백 완료. 주말을 지켰어요!\n기록 ${fmt(s.record)} (재시도 ${s.deaths}번 × 10초 포함)\n${resultText}`
-    : s.dead ? 'Segmentation fault (core dumped)' : paused ? '일시정지\n아무 키나 누르면 이어서 해요' : '';
-  slowEl.classList.toggle('on', s.slowmo);
-}
+addEventListener('contextmenu', e => { if (mode !== 'title' && mode !== 'result') e.preventDefault(); });
+// 칸 이름을 누르면 그 칸의 탄창을 쥔다. 손을 누르면 쥔 탄창을 총에 꽂는다
+for (const b of slotBtns) b.addEventListener('mousedown', e => {
+  e.preventDefault(); if (mode === 'play' || mode === 'practice') input.press(b.dataset.slot === 'grip' ? 'insert' : `grab${b.dataset.slot}`);
+});
 
 // ---------- 루프 ----------
-let last = performance.now(), acc = 0;
-/** 이번 프레임까지 쌓인 사건 · 화염 · 맞은 자리 (틱 여러 번에 걸친 것) */
-let frameEvents: string[] = [], frameFlashes: SnapMsg['flashes'] = [], frameImpacts: SnapMsg['impacts'] = [];
-
-/** 한 틱: 입력을 모아 진행기에 넣고, 같은 입력을 기록한다 */
-function tickOnce() {
-  const r = runner!, s = r.state;
-  const inp: TickInput = {
-    mx: (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0), aim: currentAim(),
-    jump: once.jump, crouch: held.has('crouch'), fire: once.fire, melee: once.melee, act: once.act,
-    interact: once.interact, slowmo: held.has('slowmo'), check: held.has('check'),
-  };
-  once.fire = once.melee = once.jump = once.interact = false; once.act = null;
-  r.tick(inp); recorder!.add(inp);
-  frameEvents.push(...s.events);
-  frameFlashes.push(...s.flashes); frameImpacts.push(...s.impacts);
-  // 방이 바뀌면 이전 방 위치에서 이어 그리지 않는다
-  const newRoom = !room || room.room !== s.room;
-  if (newRoom) {
-    room = roomMsg(s); scene.setRoom(room); rig.reset();
-    // 막의 첫 방: 제목 카드 (보스방이면 보스 이름)
-    const card = room.intro ?? (room.boss ? `${room.name}\n보스가 기다리고 있다` : null);
-    if (card) { actCard.textContent = card; actCard.classList.remove('hidden'); actCard.style.animation = 'none'; void actCard.offsetWidth; actCard.style.animation = ''; }
-    else actCard.classList.add('hidden');
-  }
-  prev = newRoom ? null : snap; snap = snapshot(s);
-}
-
-function frame(now: number) {
-  const raw = (now - last) / 1000; last = now;
-  const dt = Math.min(0.05, raw);
-  if (playing && runner) {
-    // 고정 30틱. 화면이 느려도 실제 흐른 시간만큼 돌린다 (최대 0.25초까지 따라잡음). 멈춤 · 끝난 뒤에는 돌리지 않는다
-    if (!paused && !runner.state.won) {
-      acc = Math.min(acc + Math.min(raw, 0.25), 0.25);
-      while (acc >= TICK) { acc -= TICK; tickOnce(); if (runner.state.won) { void finish(snapshot(runner.state)); break; } }
+/** 고정 30틱. 화면이 느려도 실제 흐른 시간만큼 돌린다 (최대 0.25초까지 따라잡음) */
+function simulate(raw: number) {
+  const s = sim()!; if (stop > 0) { stop -= raw; return; }
+  acc = Math.min(acc + Math.min(raw, 0.25), 0.25);
+  while (acc >= TICK) {
+    acc -= TICK;
+    const was = s.snap, from = s.room.room, changed = s.tick(input.take(aim(s), was.meter <= 0.01)),
+      ev = (s instanceof Practice ? s.events : s.runner.state.events) as string[];
+    events.push(...ev); flashes.push(...s.runner.state.flashes); impacts.push(...s.runner.state.impacts);
+    if (s instanceof Practice) { if (s.done) { endPractice(false); return; } }
+    else {
+      for (const t of newLines(was.log, s.snap.log)) if (!quiet(t)) chat.log(t);
+      culprit.tick(s.snap, ev); marks.frame(s.snap, ev, TICK);
+      if (s.won) { won(); return; } if (changed) { nextRoom(from); return; }
+      if (ev.includes('dead')) save();
+      if (was.dead && !s.snap.dead) {
+        attempt++; clearFrame(); rig.reset(); culprit.reset(); guide.reset(); world.reset(); director.enter(s.room.room, attempt);
+        hold = { kind: 'respawn', t: 0, min: 0.35, auto: true, closing: 0, seen: true }; go('hold'); return;
+      }
     }
-    if (!snap) tickOnce();
-    const aim = currentAim();
-    const view: SnapMsg = { ...snap!, events: frameEvents as SnapMsg['events'], flashes: frameFlashes, impacts: frameImpacts };
-    if (import.meta.env.DEV) Object.assign(window, { __runner: runner, __recorder: recorder, __token: token, __view: view, __scene: scene }); // 개발 모드에서만 (시험용)
-    scene.draw(prev, view, paused ? 1 : acc / TICK, aim, paused ? 0 : dt, now);
-    hudUpdate(view);
-    audio.frame({ mode: paused ? 'pause' : 'play', room, s: view, prev, events: frameEvents, dt: raw });
-    rig.update(view, aim, dt, now, frameEvents);
-    guide.update(view, frameEvents);
-    crossEl.classList.toggle('dim', view.gun.busy > 0.15);
-    frameEvents = []; frameFlashes = []; frameImpacts = [];
+    // 맞힌 손맛: 아주 잠깐 멈춘다
+    if (ev.includes('boss-down')) { stop = 0.35; return; } if (ev.includes('kill') || ev.includes('takedown')) { stop = 0.045; return; }
   }
-  requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+
+let last = performance.now(), learnedAt = 0, later: UiSound[] = [];
+function frame(now: number) {
+  requestAnimationFrame(frame); const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, raw); last = now;
+  if (settings.quality === 'auto' && !document.hidden && auto.add(raw * 1000)) scene.setQuality(auto.level);
+  if (mode === 'play' || mode === 'practice') simulate(raw); else if (mode === 'hold') holdFrame(Math.min(raw, 0.25));
+  if (mode === 'title' || mode === 'result') { backdrop.frame(dt, now, motionOff()); if (mode === 'title') title.frame(dt, motionOff()); else result.frame(Math.min(raw, 0.25)); }
+  else if (mode === 'scene') sceneFrame(dt, Math.min(raw, 0.25), now);
+  else game(dt, now);
+  // 소리는 어느 화면에서나 한 프레임에 한 번. 보스 카드의 소리는 그 방을 한 번 알린 뒤에 낸다
+  const s = sim();
+  const heard = s && { ...s.snap, events: events as SnapMsg['events'], flashes, impacts };
+  audio.frame({ mode, room: s?.room ?? null, s: heard, prev: s?.prev ?? null, events, dt: raw });
+  for (const k of later) audio.ui(k); later = []; events = []; flashes = []; impacts = [];
+  if (import.meta.env.DEV) Object.assign(window, { __runner: s?.runner, __recorder: run?.recorder, __token: run?.token, __scene: scene, __rig: rig }); // 개발 모드에서만 (시험용)
+}
+function sceneFrame(dt: number, raw: number, now: number) {
+  stage.frame(dt, now); view.live(stage.screen, stage.clock, now); view.frame(raw);
+  // 서버를 기다리느라 멈췄다. 오래 걸리면 기록 없이 시작할 수 있다
+  stuckT = stage.stuck ? stuckT + dt : 0;
+  view.wait(stage.stuck ? PRO_WAIT : null, stuckT > 4 ? { label: '기록 없이 바로 시작', on: () => ticket?.giveUp() } : undefined);
+}
+/** 판 · 연습 · 카드 · 멈춤: 같은 화면을 그린다 */
+function game(dt: number, now: number) {
+  const s = sim(); if (!s) return; const frozen = mode === 'pause' || stop > 0, angle = aim(s), v: SnapMsg = { ...s.snap, events: events as SnapMsg['events'], flashes, impacts };
+  if (prac && v.prompt?.kind === 'door' && prac.step.id !== 'door') v.prompt = null;
+  const running = mode === 'play' || mode === 'practice', t = running && !frozen ? acc / TICK : hold ? 0 : 1; scene.draw(s.prev, v, t, angle, frozen ? 0 : dt, now);
+  rig.update(v, angle, frozen ? 0 : dt, now, events);
+  const w = cv.clientWidth, h = cv.clientHeight, info = culprit.kind ? ENEMY[culprit.kind].label : null, wall = run ? wallClock(run.snap, run.room.room, marks) : null;
+  rig.clock = wall?.text.split(' ').at(-1) ?? ''; // 작업대의 호출기도 건물의 시각을 믿는다
+  hud.frame(v, s.room, dt, now, {
+    recorded: !prac, down: deathText(s.room.room, director.offline), cause: info, bossHidden: hold?.kind === 'boss', clock: wall, restart: run ? restartPercent(run.room.room) : null,
+  });
+  if (hud.setPractice(prac)) beep.play('ok');
+  if (mode === 'play') {
+    director.frame(v, events, dt); hud.setHint(guide.update(v, events, dt, s.room, settings.hints));
+    if (now - learnedAt > 5000) { learnedAt = now; set(K.learned, JSON.stringify(guide.done)); }
+  } else hud.setHint(null);
+  world.frame(v, scene, w, h, mode === 'play' ? director : null, !running); chat.frame(v, mode === 'pause' ? 0 : dt); cls(cross, 'dim', v.gun.busy > 0.15);
+  slotBtns.forEach((b, i) => cls(b, 'empty', i < 4 ? !v.gun.slots[i] : !v.gun.grip)); if (import.meta.env.DEV) Object.assign(window, { __view: v });
+}
+
+beep.play = k => { if (k === 'boss') later.push(k); else audio.ui(k); }; addEventListener('resize', resize); apply(settings); resize(); toTitle();
+void wake(s => title.setServer(s)); requestAnimationFrame(frame);
+if (import.meta.env.DEV) Object.assign(window, { __app: {
+  get mode() { return mode; }, get run() { return run; }, get prac() { return prac; }, get hold() { return hold; }, get verdict() { return verdict; }, get marks() { return marks; },
+  chat, director, hud, world, cards, view, stage, title, result, settings, apply, play, met, toTitle, won, guide,
+} }
+);

@@ -1028,6 +1028,8 @@ export class GunRig {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene(); private camera = new THREE.Camera();
   private pic = new RigPicture();
+  /** 작업대 호출기에 띄울 벽시계 시각 ('23:51' 꼴) */
+  set clock(t: string) { this.pic.clock = t; }
   private tex: THREE.DataTexture | null = null;
   private u = {
     t: { value: null as THREE.Texture | null }, size: { value: new THREE.Vector2(1, 1) }, view: { value: new THREE.Vector2(1, 1) },

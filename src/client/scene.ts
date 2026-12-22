@@ -115,6 +115,12 @@ export class Scene3D {
   /** 화면 좌표 → 시뮬레이션 좌표 (z=0 평면) */
   screenToWorld(sx: number, sy: number, w: number, h: number) { const q = this.engine.toWorld(sx / w, sy / h); return { x: q.x, y: -q.y }; }
   private tmp = new THREE.Vector3(); private tmp2 = new THREE.Vector3(); private mtx = new THREE.Matrix4(); private quat = new THREE.Quaternion(); private scl = new THREE.Vector3(); private zAxis = new THREE.Vector3(0, 0, 1); private col = new THREE.Color();
+  /** 조준점: 화면 흔들림을 뺀 시뮬레이션 자리 (흔들려도 겨눈 곳은 그대로다) */
+  aimPoint(sx: number, sy: number, w: number, h: number) { const q = this.screenToWorld(sx, sy, w, h); return { x: q.x - this.off.x, y: q.y + this.off.y }; }
+  /** 이번 프레임에 흔들림으로 밀린 만큼 (y 위) */
+  private off = new THREE.Vector2();
+  /** 번쩍임 줄이기: 경보등 · 다쳤을 때의 깜빡임을 천천히 밝아지는 빛으로 바꾼다 (설정) */
+  calm = false;
   /** 시뮬레이션 좌표 → 화면 좌표(CSS px). 말풍선 · 표시를 붙일 때 */
   worldToScreen(x: number, y: number, w: number, h: number) { const q = this.engine.toScreen(x, -y); return { x: q.u * w, y: q.v * h }; }
 
@@ -143,7 +149,7 @@ export class Scene3D {
     if (s.dead) { this.deadT += dt; P.die(Math.min(1, this.deadT / 0.9), this.deadDir, pdt, this.time); this.gather = 1; }
     else { this.deadT = 0; this.gather = Math.max(0, this.gather - dt / 0.35); P.update(f, pdt, this.time); }
     if (f.hurt) { const q = prev?.bullets.filter(k => k.enemy).sort((a, c) => Math.hypot(a.x - px, a.y - py) - Math.hypot(c.x - px, c.y - py))[0]; this.deadDir = (q?.vx ?? -f.face) > 0 ? 1 : -1; }
-    const pu = P.mat.u; pu.uDissolve.value = s.dead ? Math.max(0, Math.min(1, (this.deadT - 0.75) / 0.5)) : this.gather * 0.9; pu.uFlash.value.set(1, 0.35, 0.4, s.p.hurt && !s.dead && Math.floor(now / 90) % 2 ? 0.5 : 0);
+    const pu = P.mat.u; pu.uDissolve.value = s.dead ? Math.max(0, Math.min(1, (this.deadT - 0.75) / 0.5)) : this.gather * 0.9; pu.uFlash.value.set(1, 0.35, 0.4, s.p.hurt && !s.dead ? (this.calm ? 0.28 : Math.floor(now / 90) % 2 ? 0.5 : 0) : 0);
     b.baker.probe(px, -py + 34, 0, this.lit, pu.uCube.value); pu.uRim.value.set(mood.rim).multiplyScalar(mood.rimPower * (0.4 + 0.6 * this.lit));
     if (s.p.ground && !L.ground) this.fx.dust(px, -py, 8);
     if (s.p.ground && !s.dead && Math.abs(L.vx) > 60) { this.stride += Math.abs(L.vx) * pdt; if (this.stride > 48) { this.stride = 0; this.fx.step(px, -py, L.vx > 0 ? 1 : -1); } }
@@ -256,9 +262,9 @@ export class Scene3D {
     for (const a of s.sirens) {
       const key = `${a.x},${a.y}`; keep.add(key); let v = this.sirens.get(key);
       if (!v) { const mat = new THREE.MeshBasicMaterial(), m = new THREE.Mesh(this.sirenGeo, this.propMat), lamp = new THREE.Mesh(new THREE.SphereGeometry(5.4, 14, 10), mat); m.position.set(a.x, -a.y, 0); lamp.position.set(a.x, -a.y + 1, 0); v = { m, lamp, mat }; this.sirens.set(key, v); this.dyn.add(m, lamp); }
-      const on = a.alive && a.t >= 0, blink = on && Math.floor(now / 140) % 2 === 0;
+      const on = a.alive && a.t >= 0, blink = on && (this.calm || Math.floor(now / 240) % 2 === 0); // 1초에 두 번 남짓 (더 빠르면 눈이 아프다)
       v.mat.color.setRGB(1, 0.12, 0.2).multiplyScalar(!a.alive ? 0.04 : on ? (blink ? 9 : 1.2) : 0.9);
-      if (on) { ring = true; this.fx.siren(a.x, -a.y); this.alarmLight.position.set(a.x + Math.cos(now / 160) * 40, -a.y, 50); this.alarmLight.intensity = blink ? 520 : 120; }
+      if (on) { ring = true; this.fx.siren(a.x, -a.y); this.alarmLight.position.set(a.x + Math.cos(now / 160) * 40, -a.y, 50); this.alarmLight.intensity = this.calm ? 200 + 60 * Math.sin(now / 500) : blink ? 520 : 120; }
     }
     void keep; if (!ring) this.alarmLight.intensity *= Math.pow(0.01, dt);
   }
@@ -273,7 +279,7 @@ export class Scene3D {
     this.shake *= Math.pow(0.001, dt); this.kick.multiplyScalar(Math.pow(0.0004, dt));
     // 흔들림은 점 단위로 끊는다
     const sh = this.shake * this.shakeScale, sx = snap((Math.random() - 0.5) * sh + this.kick.x * this.shakeScale), sy = snap((Math.random() - 0.5) * sh + this.kick.y * this.shakeScale);
-    const cx = this.camPos.x + sx, cy = this.camPos.y + sy, vh = ROWS * PX;
+    this.off.set(sx, sy); const cx = this.camPos.x + sx, cy = this.camPos.y + sy, vh = ROWS * PX;
     // 슬로모션: 주인공 쪽으로 화면을 당긴다 (점이 커질 뿐 뭉개지지 않는다)
     this.engine.look({ cx, cy, eyeX: this.camPos.x, eyeY: lookY + 46, zoom: 1 + 0.16 * this.slow, focusX: Math.max(0.12, Math.min(0.88, (px - cx) / (half * 2) + 0.5)), focusY: Math.max(0.2, Math.min(0.92, (cy + py - 34) / vh + 0.5)) });
     // 캐릭터를 비추는 큰 빛은 카메라를 따라다닌다 (그림자가 떨리지 않게 점 단위로)
@@ -288,7 +294,7 @@ export class Scene3D {
     this.zoom += (q.zoom - this.zoom) * k; const see = half / this.zoom, seeH = H / 2 / this.zoom;
     const x = W <= see * 2 ? W / 2 : Math.max(see, Math.min(W - see, q.x)), y = Math.max(seeH, Math.min(H - seeH, q.y ?? H / 2));
     if (q.cut || !this.camInit) { this.camPos.set(x, -y, 0); this.camInit = true; } else this.camPos.lerp(this.tmp2.set(x, -y, 0), k);
-    this.shake *= Math.pow(0.001, dt); const s = this.shake * this.shakeScale, cx = this.camPos.x + snap((Math.random() - 0.5) * s), cy = this.camPos.y + snap((Math.random() - 0.5) * s);
+    this.off.set(0, 0); this.shake *= Math.pow(0.001, dt); const s = this.shake * this.shakeScale, cx = this.camPos.x + snap((Math.random() - 0.5) * s), cy = this.camPos.y + snap((Math.random() - 0.5) * s);
     const vx = Math.max(half, Math.min(Math.max(half, W - half), cx)), wx = W <= half * 2 ? W / 2 : vx;
     // 그리는 창은 방 전체 높이 그대로 두고, 늘릴 때 (cx, cy) 를 가운데로 당긴다
     const f = (c: number, z: number) => (z <= 1.0001 ? 0.5 : (c * z - 0.5) / (z - 1));

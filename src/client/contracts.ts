@@ -28,6 +28,8 @@ export interface GameAudio {
 export interface ChatLine { who: string; text: string }
 /** 이야기 장면의 한 컷. 방 하나를 무대로 세우고 카메라를 놓는다 (3D 화면 그대로 쓴다) */
 export interface Shot {
+  /** 컷의 이름 (이야기 문서의 panel id). 본 컷은 Director.saw 에 알린다 */
+  id?: string;
   /** 무대로 쓸 방 (번호) · 불 */
   room: number; lights?: boolean;
   /** 주인공: x 는 타일, 없으면 보이지 않는다 */
@@ -39,7 +41,7 @@ export interface Shot {
   /** 컷의 길이(초). 글을 다 보여 준 뒤에도 이만큼은 머문다 */
   time: number;
   lines: ChatLine[];
-  /** 그림 속 화면에 적힌 글 (벽시계 · 승인 창 …) */
+  /** 그림 속 화면(모니터 · 메신저 · 벽시계)에 적힌 글 */
   screen?: string[];
   /** 화면 효과 */
   fx?: 'flash' | 'blackout' | 'alarm' | 'clock' | 'rewind' | 'sunrise';

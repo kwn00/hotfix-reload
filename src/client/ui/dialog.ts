@@ -1,0 +1,55 @@
+// 창: 브라우저의 <dialog> 를 쓴다 (초점 가두기 · Esc 로 닫기 · 닫으면 부른 단추로 초점이 돌아간다). 모양은 픽셀 창틀.
+import { arrows, beep, cap, el } from './dom.ts';
+import { ICON, sprite } from './sprites.ts';
+
+export class Dialog {
+  readonly root = el('dialog.dlg'); readonly body = el('div.dbody');
+  onClose: (() => void) | null = null;
+  constructor(title: string, o: { cls?: string; hint?: string; close?: boolean } = {}) {
+    if (o.cls) this.root.classList.add(...o.cls.split(' '));
+    const h = el('h2', title), id = `dlg-${Math.random().toString(36).slice(2, 8)}`; h.id = id; this.root.setAttribute('aria-labelledby', id);
+    const bar = el('div.dhead', el('i.dots'), h, el('i.dz'));
+    if (o.close !== false) {
+      const x = el('button.x', sprite(ICON.cross)); x.type = 'button'; x.setAttribute('aria-label', '닫기');
+      x.addEventListener('click', () => { beep.play('back'); this.close(); }); bar.append(x);
+    }
+    this.root.append(bar, this.body, el('div.dfoot', cap('↑↓'), el('span', '고르기'), cap('Enter'), el('span', '확인'), cap('Esc'), el('span', o.hint ?? '닫기')));
+    this.root.addEventListener('close', () => { this.root.remove(); this.onClose?.(); });
+    this.root.addEventListener('keydown', e => { e.stopPropagation(); if (e.code === 'Escape') beep.play('back'); else arrows(this.body, e, () => beep.play('move')); });
+    // 창 바깥(어두운 곳)을 누르면 닫는다
+    this.root.addEventListener(
+      'mousedown',
+      e => {
+        if (e.target !== this.root || o.close === false) return; const r = this.root.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) this.close();
+      }
+    );
+  }
+  get isOpen() { return this.root.open; }
+  open() {
+    if (this.root.open) return; document.body.append(this.root); this.root.showModal();
+    (this.body.querySelector<HTMLElement>('[data-first], button:not([disabled]), input') ?? this.root).focus({ preventScroll: true });
+  }
+  close() { if (this.root.open) this.root.close(); }
+}
+
+/** 메뉴 단추: 고르면 왼쪽에 탄 하나가 나타난다 */
+export function item(label: string, on: () => void, o: { id?: string; cls?: string; note?: string; back?: boolean } = {}) {
+  const b = el('button.mi', el('span.cur', sprite(ICON.round)), el('span.ml', label)); b.type = 'button'; if (o.note !== undefined) b.append(el('span.mn', o.note));
+  if (o.id) b.id = o.id; if (o.cls) b.classList.add(...o.cls.split(' '));
+  b.addEventListener('click', () => { beep.play(o.back ? 'back' : 'ok'); on(); });
+  b.addEventListener(
+    'mousemove', e => { if ((e.movementX || e.movementY) && document.activeElement !== b && !b.disabled) { b.focus({ preventScroll: true }); beep.play('move'); } }
+  );
+  return b;
+}
+export function button(label: string, on: () => void, cls = '') {
+  const b = el('button.bt', label); b.type = 'button'; if (cls) b.classList.add(...cls.split(' ')); b.addEventListener('click', () => { beep.play('ok'); on(); }); return b;
+}
+
+/** 물어보는 창: 단추 여러 개 가운데 하나. 그냥 닫으면 cancel 을 부른다 */
+export function ask(title: string, lines: string[], choices: { label: string; on: () => void; go?: boolean }[], cancel?: () => void) {
+  const d = new Dialog(title, { cls: 'ask', hint: '취소' }); let picked = false;
+  const row = el('div.btns', ...choices.map(c => button(c.label, () => { picked = true; d.close(); c.on(); }, c.go ? 'go' : ''))); row.dataset.row = '1';
+  d.body.append(...lines.map(t => el('p', t)), row); d.onClose = () => { if (!picked) cancel?.(); }; d.open(); return d;
+}
