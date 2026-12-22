@@ -1,7 +1,7 @@
 // 0.5 컨텐츠: 새 적 · 보스 · 방 장치 테스트 (시험용 방을 직접 만들어 쓴다)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newGame, step, IDLE, TICK, makeEnemy, ENEMY, recordTime, bossOf, type State, type Input } from './game.ts';
+import { newGame, enterRoom, step, IDLE, TICK, makeEnemy, ENEMY, recordTime, bossOf, type State, type Input } from './game.ts';
 import { parseRoom, type RoomDef, T_GLASS, TILE } from './level.ts';
 
 /** 바닥만 있는 34칸 방. f 로 글자를 찍는다 */
@@ -233,6 +233,12 @@ test('머지 지옥: 버그를 3마리까지 부르고, 졸개는 처치 수에 
   if (b.hp <= 0) assert.equal(s.enemies.filter(e => e.summoned).length, 0, '보스가 쓰러지면 졸개도 사라짐');
 });
 
+test('방 4의 머지 지옥: 나를 본 지 2초쯤 뒤 첫 버그를 부르고, 그 뒤로는 6.5초마다 부른다', () => {
+  const s = newGame(1); enterRoom(s, 4); const b = bossOf(s)!; s.p.x = b.x - 200; const at: number[] = [];
+  for (let i = 1; i <= 30 * 16; i++) { s.p.invuln = 9; run(s); if (s.events.includes('summon')) at.push(i * TICK); }
+  assert.equal(at.length, 3, at.join()); assert.ok(Math.abs(at[0] - 2) < 0.2, String(at[0])); for (const i of [1, 2]) assert.ok(Math.abs(at[i] - at[i - 1] - 6.5) < 0.1, at.join());
+});
+
 test('월요일 아침: 순간이동 자리를 옮겨 다니고, 사라지는 동안은 맞지 않으며, 절반 아래면 드론을 부른다', () => {
   const s = game(room(set => { set(12, 10, 'T'); set(20, 10, 'T'); set(28, 10, 'T'); }, { boss: 'monday' }));
   const m = makeEnemy(s, 'monday', s.map.anchors[2].x, s.map.anchors[2].y, { anchor: 2 });
@@ -271,4 +277,20 @@ test('바로 옆에 붙은 적도 쏘면 맞는다 (탄이 적을 지나친 자�
     run(s, { aim: 0, fire: true }); run(s, {}, 2);
     assert.equal(e.hp, 0, `${dx}px 옆의 적`);
   }
+});
+
+test('사거리 밖에서 맞은 적은 쏜 사람 쪽으로 다가온다 (멀리서 일방적으로 끝낼 수 없다)', () => {
+  const s = game(room());
+  const e = makeEnemy(s, 'merge', s.p.x + 560, ground(s), { cd: 99 });
+  s.enemies = [e];
+  run(s, {}, 30);
+  const x0 = e.x, r0 = e.hunt;
+  assert.equal(r0, 0); assert.equal(e.sees, false, '사거리(460px) 밖이라 못 봄');
+  run(s, { aim: 0, fire: true }); run(s, {}, 40);
+  assert.ok(e.hp < 14, '맞음'); assert.ok(e.x < x0 - 40, `다가옴 (${Math.round(x0 - e.x)}px)`);
+  // 튕겨 낸 레거시 코드도 온다. 움직이지 않는 QA 봇은 그대로다
+  const s2 = game(room()), l = makeEnemy(s2, 'legacy', s2.p.x + 600, ground(s2), { dir: -1, cd: 99 }), q = makeEnemy(s2, 'qa', s2.p.x + 700, ground(s2), { cd: 99 });
+  s2.enemies = [l]; run(s2, { aim: 0, fire: true }); run(s2, {}, 30);
+  assert.equal(l.hp, 3); assert.ok(l.x < s2.p.x + 590);
+  q.hunt = 6; s2.enemies = [q]; const qx = q.x; run(s2, {}, 30); assert.equal(q.x, qx);
 });

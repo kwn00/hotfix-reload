@@ -3,8 +3,8 @@
 import { ACTION_LIST, score, recordTime, type Action } from './game.ts';
 import { Runner, canonInput, NO_INPUT, type TickInput } from './runner.ts';
 
-/** 입력이 결과에 주는 영향이 바뀌면 올린다 (2: 0.5 — 스위치 · 잠긴 문 · 경보기 · 방 15개) */
-export const REPLAY_VERSION = 2;
+/** 입력이 결과에 주는 영향이 바뀌면 올린다 (2: 0.5 — 스위치 · 잠긴 문 · 경보기 · 방 15개, 3: 맞은 적이 쫓아온다) */
+export const REPLAY_VERSION = 3;
 /** 한 판의 최대 길이 (2시간). 이보다 긴 기록은 받지 않는다 */
 export const MAX_TICKS = 30 * 60 * 120;
 export const MAX_ENTRIES = MAX_TICKS;
@@ -113,6 +113,15 @@ export class ReplayCursor {
   result(): RunResult {
     const s = this.r.state;
     return { won: s.won, room: s.room, kills: s.kills, deaths: s.deaths, time: Math.floor(s.time), score: score(s), ticks: this.r.ticks, record: recordTime(s) };
+  }
+}
+
+/** 기록을 틱마다의 입력으로 되풀어 준다 (화면이 하던 판을 이어서 할 때). 모두 log.ticks 개다 */
+export function* inputsOf(log: ReplayLog): Generator<TickInput> {
+  let k = 0, cur: TickInput = { ...NO_INPUT }, wait = log.e[0][0] - 1;
+  for (let t = 0; t < log.ticks; t++) {
+    if (k < log.e.length && wait <= 0) { cur = unpack(log.e[k]); k++; wait = k < log.e.length ? log.e[k][0] - 1 : Infinity; } else wait--;
+    yield cur; cur = carry(cur);
   }
 }
 

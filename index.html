@@ -3,72 +3,36 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>HOTFIX RELOAD</title>
+  <title>HOTFIX RELOAD · 핫픽스 리로드</title>
+  <meta name="description" content="읽지 않고 누른 승인 하나. 권총 한 자루. 옥상까지 방 열다섯 개." />
+  <meta name="theme-color" content="#11111b" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <link rel="stylesheet" href="/src/client/style.css" />
 </head>
-<body>
+<body data-mode="title">
+  <!-- 아래에서 위로: 3D 화면 · 띠 · 화면 틀 · 총 · 조준점. 나머지(타이틀 · 창 · 장면 · 보고서)는 src/client/ui 가 만든다 -->
   <canvas id="c"></canvas>
   <div id="letterbox"></div>
+  <div id="ui"></div>
   <canvas id="rig"></canvas>
-  <div id="hud" class="hidden">
-    <div class="tl">
-      <div class="big">Uptime: <span id="uptime">100%</span></div>
-      <div class="big focus">Focus: <span id="focus">100%</span></div>
-    </div>
-    <div class="tr">
-      <div class="dim small">장애 등급</div>
-      <div id="alarm" class="alarm calm">정상</div>
-      <div id="roomname" class="dim small"></div>
-      <div id="stats" class="dim small"></div>
-      <div id="timer" class="timer"></div>
-    </div>
-    <!-- 위 가운데: 조작법 안내 아래에 보스 체력 막대 (안내가 몇 줄이든 겹치지 않게 차례로 쌓는다) -->
-    <div id="topmid">
-      <div id="guide">
-        <div id="guide-keys"></div>
-        <div id="guide-hint" class="empty"></div>
-        <button id="guide-toggle"></button>
-      </div>
-      <div id="bossbar" class="hidden"><div id="bossname"></div><div class="bbar"><div id="bosshp"></div></div></div>
-    </div>
-    <div id="actcard" class="hidden"></div>
-    <div id="check" class="term"></div>
-    <div id="log"></div>
-    <div id="center"></div>
-    <div id="slowfx"></div>
-    <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
-    <div id="slots">
-      <button data-slot="1">1</button><button data-slot="2">2</button><button data-slot="3">3</button><button data-slot="4">4</button><button data-slot="grip" class="grip">grip</button>
-    </div>
+  <div id="slots">
+    <button type="button" data-slot="1" aria-label="1번 칸의 탄창 쥐기">1</button><button type="button" data-slot="2" aria-label="2번 칸의 탄창 쥐기">2</button><button type="button" data-slot="3" aria-label="3번 칸의 탄창 쥐기">3</button><button type="button" data-slot="4" aria-label="4번 칸의 탄창 쥐기">4</button><button type="button" data-slot="grip" class="grip" aria-label="쥔 탄창 꽂기">손</button>
   </div>
-  <div id="title" class="panel">
-    <h1>핫픽스 리로드</h1>
-    <p class="sub">금요일 배포가 터졌다. 권총 한 자루와 탄창 몇 개로 옥상의 롤백 터미널까지.</p>
-    <ul class="keys">
-      <li><b>A D</b> 이동 · <b>W</b> 점프 · <b>S</b> 숙이기 · <b>마우스</b> 조준 · <b>클릭</b> 쏘기</li>
-      <li><b>R</b> 탄창 빼기 · <b>1~4</b> 탄창 쥐기 · <b>F</b> 꽂기 · <b>Space</b> 슬라이드 (걸린 총 풀기) · <b>G</b> 쥔 탄창 칸에 넣기</li>
-      <li><b>Shift</b> 슬로모션 · <b>V / 우클릭</b> 근접 제압 · <b>E</b> 탄창 줍기 / 문 · <b>Q</b> 꾹 = 남은 탄 확인</li>
-    </ul>
-    <p class="sub">탄 수는 화면에 안 나와요. 직접 세세요. 두 방 맞으면 그 방 처음부터.</p>
-    <button id="start">배포 시작</button>
-    <p id="status" class="sub" role="status"></p>
-    <p id="best" class="sub"></p>
-    <button id="version" class="version" aria-label="새 소식 보기"></button>
-  </div>
-  <div id="news" class="panel news hidden" role="dialog" aria-label="새 소식">
-    <div class="news-box">
-      <h2>새 소식</h2>
-      <div id="news-list"></div>
-      <button id="news-close">닫기</button>
-    </div>
-  </div>
+  <div id="crosshair" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></div>
+  <!-- 화면을 읽어 주는 프로그램에게 알릴 것은 이 한 곳에만 적는다 -->
+  <p id="live" aria-live="polite"></p>
   <div id="unsupported" role="alert">
     <h1>핫픽스 리로드</h1>
     <p>이 게임은 넓은 화면에서 키보드와 마우스로 해요.</p>
-    <p class="sub">창을 넓히거나 PC 에서 열어 주세요. (폭 768px 이상)</p>
+    <p class="dim">창을 넓히거나 PC 에서 열어 주세요. (폭 768px 이상)</p>
+  </div>
+  <!-- 3D 화면(WebGL)을 켤 수 없을 때 main.ts 가 보인다 -->
+  <div id="nogl" class="hidden" role="alert">
+    <h1>핫픽스 리로드</h1>
+    <p>이 브라우저에서 3D 화면을 켤 수 없어요.</p>
+    <p class="dim">브라우저 설정에서 하드웨어 가속(그래픽 가속)을 켜고 새로고침해 주세요. 그래도 안 되면 다른 브라우저로 열어 주세요.</p>
   </div>
   <script type="module" src="/src/client/main.ts"></script>
 </body>

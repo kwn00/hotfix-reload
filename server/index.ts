@@ -1,6 +1,7 @@
 // 서버: 화면 파일(dist) + /healthz + 판 시작 · 검증 API.
 // 게임은 브라우저에서 돈다. 서버는 판이 끝날 때 입력 기록을 처음부터 다시 돌려 점수를 직접 계산한다 (runs.ts).
 import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { createReadStream, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +20,7 @@ const MAX_BODY = 1024 * 1024;
 const MAX_WAITING = 4;
 let waiting = 0;
 
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy': "default-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:",
@@ -82,12 +83,18 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, pathname
 }
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url ?? '/', 'http://x');
+  // 읽을 수 없는 주소('//' · '/%' …)에서 던지는 오류를 여기서 모두 잡는다: 잡지 않으면 요청 하나로 서버가 죽는다
+  let url: URL, pathname: string;
+  try { url = new URL(req.url ?? '/', 'http://x'); pathname = decodeURIComponent(url.pathname); } catch { res.writeHead(400); res.end(); return; }
   if (url.pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ ok: true, version: APP_VERSION, store: store.kind })); return; }
-  if (url.pathname.startsWith('/api/')) { void api(req, res, url.pathname); return; }
+  if (url.pathname.startsWith('/api/')) {
+    api(req, res, url.pathname).catch(e => {
+      console.error('[api]', (e as Error).message); if (res.headersSent) res.destroy(); else json(res, 500, { error: '문제가 생겼어요' });
+    }); return;
+  }
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); res.end(); return; }
   // dist 밖으로 나가는 경로는 막는다
-  const rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname).replace(/^\/+/, '');
+  const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   const file = path.resolve(DIST, rel);
   if (!file.startsWith(DIST + path.sep)) { res.writeHead(404); res.end(); return; }
   let ok = false;
@@ -102,5 +109,5 @@ const server = http.createServer((req, res) => {
   src.pipe(res);
 });
 
-server.listen(PORT, () => console.log(`[server] http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`[server] http://localhost:${(server.address() as AddressInfo).port}`)); // PORT=0 이면 빈 포트를 고른다 (시험용)
 for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => { server.close(() => { void store.close().finally(() => process.exit(0)); }); setTimeout(() => process.exit(0), 3000).unref(); });

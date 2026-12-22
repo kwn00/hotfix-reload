@@ -10,8 +10,11 @@ import { TICK } from '../src/shared/game.ts';
 
 /** 서명 키. SESSION_SECRET 이 없으면 서버가 뜰 때마다 새로 만든다 (그러면 재시작 전에 시작한 판은 검증할 수 없다) */
 const SECRET = process.env.SESSION_SECRET?.trim() || randomBytes(32).toString('hex');
-/** 토큰 유효 시간: 판 최대 길이(2시간) + 여유 */
-export const TOKEN_TTL_MS = 3 * 60 * 60 * 1000;
+/**
+ * 토큰 유효 시간 (판을 시작한 때부터): 하루. 쉬었다가 다음 날 이어서 해도 기록이 남는다.
+ * 길어도 안전하다: 같은 판을 두 번 올리는 것은 판 번호(claim)가, 지나치게 긴 판은 틱 수 검사가 막는다. 화면의 기한(session.ts · ui/store.ts)은 이보다 짧아야 한다
+ */
+export const TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** ver: 판을 시작한 게임 버전 (검증할 때 서버 버전이 다르면 규칙이 달라 다시 돌릴 수 없다) */
 interface TokenBody { rid: string; seed: number; iat: number; ver?: string }

@@ -22,6 +22,8 @@ export type GunEvent =
   // 슬라이드가 뒤로 멈춤 · 열린 채로 방아쇠를 당김 (방아쇠가 먹히지 않는다)
   | 'slide-lock' | 'slide-open'
   | 'grab' | 'stow' | 'hand-full' | 'empty-slot' | 'no-slot'
+  // 꽂힌 것이 있는데 또 꽂으려 함 · 손에 쥔 것이 없음 (둘 다 아무것도 바뀌지 않는다. no-mag 는 총에 꽂힌 탄창이 없음)
+  | 'mag-in' | 'no-grip'
   | 'busy' | 'pickup' | 'hit' | 'dead' | 'kill' | 'takedown' | 'enemy-fire' | 'door'
   // 0.5: 방 장치 · 보스
   | 'ricochet' | 'glass' | 'heal' | 'switch' | 'siren' | 'siren-off' | 'reinforce' | 'locked' | 'warp' | 'summon' | 'boss-down';
@@ -75,7 +77,7 @@ export function grab(g: Gun, i: number): GunEvent {
 /** 손의 탄창을 빈 칸에 다시 넣는다 */
 export function stow(g: Gun): GunEvent {
   if (g.busy > 0) return 'busy';
-  if (g.grip === null) return 'no-mag';
+  if (g.grip === null) return 'no-grip';
   const i = g.slots.indexOf(null);
   if (i < 0) return 'no-slot';
   g.slots[i] = g.grip; g.grip = null; g.busy = TIME.stow;
@@ -85,7 +87,8 @@ export function stow(g: Gun): GunEvent {
 /** 손의 탄창을 총에 꽂는다. 약실은 채우지 않는다 (슬라이드를 당겨야 한다) */
 export function insert(g: Gun): GunEvent {
   if (g.busy > 0) return 'busy';
-  if (g.mag !== null || g.grip === null) return 'no-mag';
+  if (g.mag !== null) return 'mag-in';
+  if (g.grip === null) return 'no-grip';
   g.mag = g.grip; g.grip = null; g.busy = TIME.insert;
   return 'insert';
 }

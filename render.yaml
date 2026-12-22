@@ -21,6 +21,7 @@ services:
       ignoredPaths:
         - "**/*.md"
         - "docs/**"
+        - "dev/**"
         - "**/*.test.ts"
         - ".github/**"
         - ".claude/**"

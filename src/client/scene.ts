@@ -1,564 +1,345 @@
-// three.js 2.5D 화면. 판정은 하지 않고 서버가 보낸 것만 그린다.
-// 시뮬레이션 좌표(px, y 아래) → 3D 좌표 (x 그대로, y 위로, z 는 깊이).
+// three.js 2.5D 화면. 판정은 하지 않고 snapshot() 이 준 것만 그린다.
+// 시뮬레이션 좌표(px, y 아래) → 3D 좌표 (x 그대로, y 위로, z 는 깊이. 사람은 z = 0 에서 움직인다).
+// 방은 gfx/room (뼈대 + 꾸밈 + 구운 빛), 사람 · 적은 gfx/chars (뼈대가 있는 모형), 효과는 gfx/fx, 후처리는 gfx/engine.
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { RoomMsg, SnapMsg, EnemyView } from '../shared/protocol.ts';
-import { ENEMY, TILE, TICK, SLOWMO } from '../shared/game.ts';
-import { SPRITES, bake } from './art.ts';
+import { ENEMY, TILE, TICK, SLOWMO, PLAYER } from '../shared/game.ts';
+import { Engine, type Quality } from './gfx/engine.ts';
+import { ADD, G, actorMaterial, type ActorMaterial } from './gfx/materials.ts';
+import { makeCoffee, makeMagazine, makeSiren } from './gfx/items.ts';
+import { Fx } from './gfx/fx.ts';
+import { Aim, aimSample } from './gfx/aim.ts';
+import { buildRoom, type BuiltRoom } from './gfx/room/shell.ts';
+import { dressOf } from './gfx/room/dress.ts';
+import { makeFoe, makePlayer } from './gfx/chars/index.ts';
+import { IDLE_FRAME, type CharFrame, type CharModel } from './gfx/chars/types.ts';
+import { damp } from './gfx/chars/pose.ts';
+import { P as PX, ROWS, snap } from './gfx/pixel.ts';
+import { cityClock, monday } from './gfx/room/sky.ts';
 
-const DEPTH = 150;            // 방의 깊이 (벽 블록의 z 길이)
-const PX = 4;                 // 스프라이트 픽셀 하나 = 4px
-
-function tex(rows: readonly string[]) {
-  const t = new THREE.CanvasTexture(bake(rows, 1));
-  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-function spriteMesh(rows: readonly string[], anchor: 'foot' | 'left' = 'foot') {
-  const w = Math.max(...rows.map(r => r.length)) * PX, h = rows.length * PX;
-  const geo = new THREE.PlaneGeometry(w, h);
-  geo.translate(anchor === 'left' ? w / 2 : 0, anchor === 'foot' ? h / 2 : 0, 0);
-  const mat = new THREE.MeshStandardMaterial({ map: tex(rows), transparent: true, alphaTest: 0.5, roughness: 0.9, side: THREE.DoubleSide });
-  return new THREE.Mesh(geo, mat);
-}
-
-/** 벽 무늬: 사무실 벽지 + 걸레받이 (캔버스로 굽는다) */
-function wallTexture(kind: 'office' | 'server' | 'roof') {
-  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64;
-  const c = cv.getContext('2d')!;
-  const base = kind === 'server' ? '#1e2030' : kind === 'roof' ? '#181825' : '#2a2b3d';
-  c.fillStyle = base; c.fillRect(0, 0, 64, 64);
-  c.fillStyle = 'rgba(255,255,255,0.03)';
-  for (let x = 0; x < 64; x += 8) c.fillRect(x, 0, 1, 64);
-  if (kind === 'server') { c.fillStyle = 'rgba(148,226,213,0.06)'; for (let y = 0; y < 64; y += 16) c.fillRect(0, y, 64, 1); }
-  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-/** fade: 보이는 정도 (0~1). 시야선 안이면 1, 밖이면 DIM 쪽으로 서서히 바뀐다. 사라지면(쓰러짐 · 주움) 0 까지 흐려진 뒤 지운다 */
-interface Actor {
-  group: THREE.Group; body: THREE.Mesh; gun: THREE.Mesh; laser: THREE.Line; shadow: THREE.Mesh; kind: string; lastX: number; fade: number; extra: number;
-  /** 총을 따로 들지 않는다 (보스 · 드론) / 공중에 떠 있어 그림자가 없다 (드론) */
-  noGun: boolean; flying: boolean;
-  /** 모놀리스 통풍구 판과 빛나는 정도 (보이는 정도 · 흐려짐과 곱한다) */
-  vent: THREE.Mesh | null; ventGlow: number;
-}
-/** 시야선 밖일 때 보이는 정도 (가려져 있어도 보이되 살짝 흐리게) */
-const DIM = 0.35;
 /** 조준선 최대 길이: 가장 멀리 보는 적의 거리보다 조금 길게 */
 const RAY_MAX = Math.max(...Object.values(ENEMY).map(d => d.range)) + 60;
-const FADE_TIME = 0.25;
-/** 지금 값을 목표 쪽으로 FADE_TIME 동안 옮긴다 */
-const toward = (v: number, target: number, dt: number) => (v < target ? Math.min(target, v + dt / FADE_TIME) : Math.max(target, v - dt / FADE_TIME));
+/** 쓰러져 흩어지는 시간(초) */
+const DIE_TIME: Partial<Record<string, number>> = { merge: 2.2, monolith: 2.6, monday: 2.4 };
+const DIE = 0.9;
+/** 적마다의 대표색 (흩어지는 조각 · 신호) */
+export const HUE: Record<string, string> = { bug: '#ff5d7d', npe: '#b98cff', conflict: '#ff9a4d', debt: '#d8c7a0', legacy: '#ffb347', qa: '#7dffb0', drone: '#ffe066', merge: '#ff8a3d', monolith: '#4f9fc4', monday: '#ffb98a' };
+
+interface Actor {
+  m: CharModel; kind: string; f: CharFrame; id: number;
+  x: number; y: number; vx: number; vy: number;
+  seen: number; hp: number; laser: Aim; dying: number; dir: 1 | -1; flash: number; spawn: number;
+  /** 마지막으로 겨눈 각도 (쏘는 순간에는 조준이 이미 풀려 있다) */
+  aim: number;
+}
 
 export class Scene3D {
-  renderer: THREE.WebGLRenderer;
-  scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(38, 1, 10, 5000);
-  private composer: EffectComposer;
-  private bloom: UnrealBloomPass;
-  private roomGroup = new THREE.Group();
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(38, 1, 10, 6000);
+  readonly engine: Engine;
   private dyn = new THREE.Group();
-  private player: { group: THREE.Group; stand: THREE.Mesh; walk: THREE.Mesh; crouch: THREE.Mesh; arm: THREE.Mesh; shadow: THREE.Mesh };
-  private actors = new Map<number, Actor>();
-  private bullets = new Map<number, THREE.Mesh>();
-  private mags = new Map<number, { m: THREE.Mesh; fade: number }>();
-  private flashLights: THREE.PointLight[] = [];
-  private sparks: { m: THREE.Mesh; v: THREE.Vector3; life: number }[] = [];
+  /** 조준선은 모두 여기에 (바닥에 비치지 않게 한 번에 숨긴다) */
+  private aims = new THREE.Group();
+  readonly fx = new Fx();
   private room: RoomMsg | null = null;
-  private tiles: Uint8Array | null = null;
-  private camPos = new THREE.Vector3();
-  private lastPx = 0;
-  private camLook = new THREE.Vector3();
-  private slow = 0;
-  private shake = 0;
-  private ambient = new THREE.AmbientLight(0x8890c0, 1.1);
-  private blinkers: THREE.Mesh[] = [];
-  private hemi = new THREE.HemisphereLight(0xb4befe, 0x313244, 0.9);
-  /** 형광등 빛 (어두운 방에서는 꺼진다) */
-  private lampLights: THREE.PointLight[] = [];
-  private lampBars: THREE.Mesh[] = [];
-  /** 불이 켜진 정도 (0~1, 서서히 바뀐다) */
-  private lit = 1;
-  /** 유리 타일 → 그림 (깨지면 숨긴다) */
-  private glass = new Map<number, THREE.Mesh>();
-  private switchLamps: THREE.Mesh[] = [];
-  private sirens = new Map<string, { box: THREE.Mesh; light: THREE.PointLight }>();
-  private items = new Map<number, { m: THREE.Mesh; fade: number }>();
+  private built: BuiltRoom | null = null;
+  /** 바닥 반사에서 숨길 것 */
+  private hide: THREE.Object3D[] = [];
+  private tiles = new Uint8Array(0);
+  private player: CharModel = makePlayer();
+  private pf: CharFrame = { ...IDLE_FRAME };
+  private actors = new Map<number, Actor>();
+  private last = { x: 0, y: 0, vx: 0, vy: 0, ground: true, init: false };
+  private key = new THREE.DirectionalLight(0xffffff, 1.5);
+  /** 번쩍이는 빛 (총구 · 경보): 수가 늘 같아야 재질을 다시 만들지 않는다 */
+  private flashes: THREE.PointLight[] = [];
+  private alarmLight = new THREE.PointLight(0xff3050, 0, 420, 1.2);
+  private camPos = new THREE.Vector3(); private camLook = new THREE.Vector3(); private camInit = false;
+  private slow = 0; private shake = 0; private kick = new THREE.Vector2(); private hurt = 0; private lit = 1; private time = 0; private roomT = 0;
+  /** 화면 흔들림 세기 (설정, 0~1) */
+  shakeScale = 1;
+  /**
+   * 장면 연출: 카메라를 직접 정한다 (null = 주인공을 따라간다). x · y = 화면 가운데에 둘 시뮬레이션 자리 (y 를 비우면 방 가운데), zoom = 배율 (1 = 보통).
+   * cut 이 true 인 프레임에는 부드럽게 옮기지 않고 바로 자른다.
+   */
+  shot: { x: number; y?: number; zoom: number; cut?: boolean } | null = null;
+  private zoom = 1;
+  private broken = new Set<number>();
+  /** 버리지 않는 조준선 하나: 적이 처음 겨누는 순간에 셰이더를 새로 만들지 않게 붙들어 둔다 */
+  private aimSample = aimSample();
+  private bulletMesh: THREE.InstancedMesh; private enemyMesh: THREE.InstancedMesh;
+  private magGeo = makeMagazine(); private cupGeo = makeCoffee(); private sirenGeo = makeSiren(); private propMat: ActorMaterial = actorMaterial('#f9e2af'); private propDim: ActorMaterial = actorMaterial('#f9e2af');
+  private props = new Map<string, { m: THREE.Mesh; fade: number; ring: THREE.Mesh }>();
+  private sirens = new Map<string, { m: THREE.Mesh; lamp: THREE.Mesh; mat: THREE.MeshBasicMaterial }>();
+  private ringGeo = new THREE.PlaneGeometry(1, 1); private lampGeo = new THREE.SphereGeometry(5.4, 14, 10);
+  private dotTex = softDot();
 
   constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.35;
-    this.scene.background = new THREE.Color(0x0b0b12);
-    this.scene.fog = new THREE.Fog(0x0b0b12, 700, 1800);
-    this.scene.add(this.ambient, this.hemi, this.roomGroup, this.dyn);
-
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.85, 0.5, 0.75);
-    this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
-
-    // 플레이어
-    const stand = spriteMesh(SPRITES.DEV_STAND), walk = spriteMesh(SPRITES.DEV_WALK), crouch = spriteMesh(SPRITES.DEV_CROUCH);
-    const arm = spriteMesh(SPRITES.ARM, 'left'); arm.scale.setScalar(0.75);
-    const shadow = new THREE.Mesh(new THREE.CircleGeometry(16, 20), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false }));
-    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.5;
-    const pg = new THREE.Group(); pg.add(stand, walk, crouch, arm, shadow);
-    this.player = { group: pg, stand, walk, crouch, arm, shadow };
-    this.dyn.add(pg);
-
-    // 총구 화염용 조명 (돌려 쓴다)
-    for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xffd27a, 0, 320, 1); this.flashLights.push(l); this.dyn.add(l); }
+    this.engine = new Engine(canvas, this.scene, this.camera);
+    this.scene.fog = new THREE.Fog(0x0a0c18, 640, 2600);
+    this.scene.background = new THREE.Color(0x05060b);
+    const k = this.key; k.castShadow = true; k.shadow.mapSize.set(2048, 2048); k.shadow.bias = -0.0006; k.shadow.normalBias = 1.2; k.shadow.radius = 3;
+    const sc = k.shadow.camera; sc.left = -620; sc.right = 620; sc.top = 330; sc.bottom = -330; sc.near = 50; sc.far = 1300;
+    this.scene.add(k, k.target, new THREE.HemisphereLight(0xb4c4ff, 0x2a2438, 0.22), this.dyn, this.aims, this.fx.group);
+    for (let i = 0; i < 3; i++) { const l = new THREE.PointLight(0xffd27a, 0, 380, 1.3); this.flashes.push(l); this.dyn.add(l); }
+    this.dyn.add(this.alarmLight, this.player.root);
+    this.propDim.u.uGhost.value = 0.8;
+    const bg = new THREE.BoxGeometry(1, 1, 1);
+    this.bulletMesh = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 6.2, 3.2) }), 40);
+    this.enemyMesh = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ color: 0xffffff }), 120);
+    for (const m of [this.bulletMesh, this.enemyMesh]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; this.dyn.add(m); }
+    this.enemyMesh.setColorAt(0, this.col.set(0xffffff)); // 색 칸을 미리 만든다 (첫 적 탄에서 셰이더를 다시 만들지 않게)
   }
 
-  resize(w: number, h: number) {
-    this.renderer.setSize(w, h, false);
-    this.composer.setSize(w, h);
-    this.bloom.resolution.set(w / 2, h / 2);
-    this.camera.aspect = w / h;
-    this.camera.fov = 38;
-    this.camera.updateProjectionMatrix();
+  setQuality(q: Quality) {
+    this.engine.setQuality(q); this.fx.density = this.engine.tier.dust;
+    const s = this.engine.tier.shadow; this.key.castShadow = s > 0;
+    if (s) { this.key.shadow.mapSize.set(s, s); this.key.shadow.map?.dispose(); this.key.shadow.map = null; }
+    // 싸우다가 처음 쓰는 순간에 셰이더를 만들지 않게
+    if (!this.lost) for (const o of [this.aimSample, this.fx.group]) this.engine.renderer.compile(o, this.camera, this.scene);
   }
+  resize(w: number, h: number) { this.engine.resize(w, h); }
+  /** 그래픽 장치가 끊겨 화면이 멈춰 있다 (main.ts 가 판을 멈출 때 본다) */
+  get lost() { return this.engine.lost; }
 
   // ---------- 방 ----------
   setRoom(r: RoomMsg) {
-    this.room = r;
-    this.tiles = Uint8Array.from(r.tiles, c => Number(c));
-    for (const a of this.actors.values()) this.removeActor(a);
-    this.actors.clear();
-    for (const m of this.bullets.values()) this.dyn.remove(m); this.bullets.clear();
-    for (const it of this.mags.values()) { this.dyn.remove(it.m); (it.m.material as THREE.Material).dispose(); } this.mags.clear();
-    this.roomGroup.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); const mm = o.material as THREE.Material | THREE.Material[]; (Array.isArray(mm) ? mm : [mm]).forEach(x => { (x as THREE.MeshStandardMaterial).map?.dispose(); x.dispose(); }); } });
-    this.roomGroup.clear(); this.blinkers = [];
-    this.lampLights = []; this.lampBars = []; this.glass.clear(); this.switchLamps = [];
-    for (const v of this.sirens.values()) { this.dyn.remove(v.box); this.dyn.remove(v.light); v.box.geometry.dispose(); (v.box.material as THREE.Material).dispose(); v.light.dispose(); } this.sirens.clear();
-    for (const v of this.items.values()) { this.dyn.remove(v.m); (v.m.material as THREE.Material).dispose(); } this.items.clear();
+    this.room = r; this.tiles = Uint8Array.from(r.tiles, c => Number(c));
+    this.forget(); this.broken.clear();
+    for (const s of this.sirens.values()) { this.dyn.remove(s.m, s.lamp); s.mat.dispose(); } this.sirens.clear();
+    if (this.built) { this.scene.remove(this.built.group); this.built.dispose(); }
+    const d = dressOf(r.room), b = buildRoom(r, d), m = d.mood; this.built = b; this.scene.add(b.group); this.hide = [...b.hide, this.aims];
     this.lit = r.dark ? 0 : 1;
-    const kind = r.theme;
-    const W = r.w * TILE, H = r.h * TILE;
-
-    // 뒷벽
-    const wt = wallTexture(kind); wt.repeat.set(W / 64, H / 64);
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ map: wt, roughness: 1 }));
-    back.position.set(W / 2, -H / 2, -DEPTH / 2);
-    this.roomGroup.add(back);
-    if (kind === 'roof') {
-      // 밤하늘과 도시 불빛
-      back.visible = false;
-      const sky = new THREE.Mesh(new THREE.PlaneGeometry(W * 3, H * 3), new THREE.MeshBasicMaterial({ color: 0x11111b }));
-      sky.position.set(W / 2, -H / 2, -900); this.roomGroup.add(sky);
-      const cityMat = new THREE.MeshBasicMaterial({ color: 0x1e1e2e });
-      for (let i = 0; i < 40; i++) {
-        const bw = 60 + ((i * 37) % 90), bh = 120 + ((i * 53) % 380);
-        const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 60), cityMat);
-        b.position.set(-W + i * (W * 3 / 40), -H + bh / 2 - 60, -600 - (i % 3) * 80); this.roomGroup.add(b);
-        for (let k = 0; k < 4; k++) {
-          const win = new THREE.Mesh(new THREE.PlaneGeometry(6, 8), new THREE.MeshBasicMaterial({ color: (i + k) % 3 ? 0xf9e2af : 0x89b4fa }));
-          win.position.set(b.position.x - bw / 3 + (k % 2) * bw / 2, b.position.y + bh / 2 - 20 - Math.floor(k / 2) * 30, b.position.z + 31);
-          this.roomGroup.add(win);
-        }
-      }
-      const moon = new THREE.Mesh(new THREE.CircleGeometry(40, 32), new THREE.MeshBasicMaterial({ color: 0xf5e0dc }));
-      moon.position.set(W * 0.7, 150, -880); this.roomGroup.add(moon);
-      const ml = new THREE.DirectionalLight(0xb4befe, 1.6); ml.position.set(W * 0.7, 400, 300); this.roomGroup.add(ml);
-    }
-
-    // 벽 · 바닥 블록 (InstancedMesh 한 번에)
-    const solids: [number, number][] = [], desks: [number, number][] = [];
-    for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
-      const t = this.tiles[y * r.w + x];
-      if (t === 1) {
-        // 안쪽에서 보이지 않는 블록은 건너뛴다
-        const open = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const xx = x + dx, yy = y + dy; return xx >= 0 && yy >= 0 && xx < r.w && yy < r.h && this.tiles![yy * r.w + xx] !== 1; });
-        if (open) solids.push([x, y]);
-      } else if (t === 2) desks.push([x, y]);
-    }
-    const blockMat = new THREE.MeshStandardMaterial({ color: kind === 'roof' ? 0x313244 : 0x45475a, roughness: 0.85, metalness: 0.05 });
-    const blocks = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, TILE, DEPTH), blockMat, solids.length);
-    const mtx = new THREE.Matrix4();
-    solids.forEach(([x, y], i) => { mtx.makeTranslation(x * TILE + TILE / 2, -(y * TILE + TILE / 2), 0); blocks.setMatrixAt(i, mtx); });
-    blocks.receiveShadow = true;
-    this.roomGroup.add(blocks);
-    // 바닥 윗면 줄 (밝은 테두리)
-    const edgeMat = new THREE.MeshStandardMaterial({ color: 0x6c7086, roughness: 0.6 });
-    for (const [x, y] of solids) if (y > 0 && this.tiles[(y - 1) * r.w + x] !== 1) {
-      const e = new THREE.Mesh(new THREE.BoxGeometry(TILE, 1.5, DEPTH), edgeMat);
-      e.position.set(x * TILE + TILE / 2, -(y * TILE) + 0.75, 0); this.roomGroup.add(e);
-    }
-
-    // 책상 + 모니터 (모니터는 빛난다)
-    const deskMat = new THREE.MeshStandardMaterial({ color: 0x9a6a43, roughness: 0.7 });
-    const legMat = new THREE.MeshStandardMaterial({ color: 0x313244 });
-    const screenColors = [0x89b4fa, 0xa6e3a1, 0x94e2d5, 0xcba6f7];
-    desks.forEach(([x, y], i) => {
-      const cx = x * TILE + TILE / 2, top = -(y * TILE);
-      const g = new THREE.Group();
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(TILE + 2, 6, 70), deskMat); slab.position.set(0, -3, 0);
-      const front = new THREE.Mesh(new THREE.BoxGeometry(TILE, TILE - 6, 4), legMat); front.position.set(0, -TILE / 2 - 3, 33);
-      const mon = new THREE.Mesh(new THREE.BoxGeometry(22, 16, 2), new THREE.MeshStandardMaterial({ color: 0x11111b, emissive: screenColors[i % 4], emissiveIntensity: 1.4 }));
-      mon.position.set(0, 12, -18);
-      const stand = new THREE.Mesh(new THREE.BoxGeometry(3, 6, 3), legMat); stand.position.set(0, 2, -18);
-      g.add(slab, front, mon, stand); g.position.set(cx, top, -38); // 사람보다 뒤에 둔다 (가리지 않게)
-      this.roomGroup.add(g);
-      if (i % 2 === 0) { const l = new THREE.PointLight(screenColors[i % 4], 18, 140, 1); l.position.set(cx, top + 14, -6); this.roomGroup.add(l); }
-    });
-
-    // 장식: 형광등, 서버랙, 창문
-    let lamps = 0;
-    for (const d of r.decor) {
-      if (d.kind === 'lamp') {
-        const bar = new THREE.Mesh(new THREE.BoxGeometry(48, 3, 20), new THREE.MeshBasicMaterial({ color: 0xf5f5ff }));
-        bar.position.set(d.x, -d.y + 2, 10); this.roomGroup.add(bar); this.lampBars.push(bar);
-        if (lamps++ < 6) { const l = new THREE.PointLight(0xdfe6ff, 90, 520, 1); l.position.set(d.x, -d.y - 10, 40); this.roomGroup.add(l); this.lampLights.push(l); }
-      } else if (d.kind === 'rack') {
-        const rack = new THREE.Mesh(new THREE.BoxGeometry(TILE, TILE, 40), new THREE.MeshStandardMaterial({ color: 0x181825, roughness: 0.5, metalness: 0.4 }));
-        rack.position.set(d.x, -d.y - TILE / 2, -DEPTH / 2 + 22); this.roomGroup.add(rack);
-        for (let k = 0; k < 3; k++) {
-          const led = new THREE.Mesh(new THREE.BoxGeometry(3, 2, 1), new THREE.MeshBasicMaterial({ color: k === 1 ? 0xa6e3a1 : 0x94e2d5 }));
-          led.position.set(d.x - 8 + k * 6, -d.y - 8 - k * 7, -DEPTH / 2 + 43); this.roomGroup.add(led); this.blinkers.push(led);
-        }
-      } else if (d.kind === 'window') {
-        const w = new THREE.Mesh(new THREE.PlaneGeometry(TILE * 1.6, TILE * 2.2), new THREE.MeshBasicMaterial({ color: 0x1e2a4a }));
-        w.position.set(d.x, -d.y - TILE * 1.2, -DEPTH / 2 + 1); this.roomGroup.add(w);
-        const frame = new THREE.Mesh(new THREE.PlaneGeometry(TILE * 1.6, 2), new THREE.MeshBasicMaterial({ color: 0x6c7086 }));
-        frame.position.set(d.x, -d.y - TILE * 1.2, -DEPTH / 2 + 1.5); this.roomGroup.add(frame);
-      }
-    }
-
-    // 유리: 푸르스름한 반투명 판 (깨지면 숨긴다)
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x89dceb, transparent: true, opacity: 0.22, roughness: 0.1, metalness: 0.3, emissive: 0x89dceb, emissiveIntensity: 0.08, depthWrite: false });
-    const glassGeo = new THREE.BoxGeometry(TILE - 2, TILE, 10);
-    for (let i = 0; i < this.tiles.length; i++) if (this.tiles[i] === 4) {
-      const g = new THREE.Mesh(glassGeo, glassMat);
-      g.position.set((i % r.w) * TILE + TILE / 2, -(Math.floor(i / r.w) * TILE + TILE / 2), 0);
-      this.roomGroup.add(g); this.glass.set(i, g);
-    }
-    // 전등 스위치: 벽의 작은 판 + 불빛 표시
-    for (const w of r.switches) {
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(12, 18, 4), new THREE.MeshStandardMaterial({ color: 0xbac2de, roughness: 0.6 }));
-      plate.position.set(w.x, -w.y, -DEPTH / 2 + 3); this.roomGroup.add(plate);
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 2), new THREE.MeshBasicMaterial({ color: 0xa6e3a1 }));
-      lamp.position.set(w.x, -w.y + 4, -DEPTH / 2 + 6); this.roomGroup.add(lamp); this.switchLamps.push(lamp);
-      const tag = new THREE.Mesh(new THREE.PlaneGeometry(TILE * 0.9, TILE * 0.45), new THREE.MeshBasicMaterial({ map: this.textTex('E', '#f9e2af'), transparent: true }));
-      tag.position.set(w.x, -w.y + 20, -DEPTH / 2 + 4); this.roomGroup.add(tag);
-    }
-
-    // 문: 롤백 터미널 ($_ 가 빛난다)
-    for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (this.tiles[y * r.w + x] === 3 && (y === r.h - 1 || this.tiles[(y + 1) * r.w + x] !== 3)) {
-      const term = new THREE.Mesh(new THREE.BoxGeometry(TILE * 0.8, TILE * 1.8, 30), new THREE.MeshStandardMaterial({ color: 0x1e1e2e, emissive: 0xa6e3a1, emissiveIntensity: 0.6 }));
-      term.position.set(x * TILE + TILE / 2, -((y + 1) * TILE) + TILE * 0.9, -20); this.roomGroup.add(term);
-      const l = new THREE.PointLight(0xa6e3a1, 50, 240, 1); l.position.set(x * TILE - 10, -((y + 1) * TILE) + 40, 30); this.roomGroup.add(l);
-      const label = new THREE.Mesh(new THREE.PlaneGeometry(TILE * 0.7, TILE * 0.5), new THREE.MeshBasicMaterial({ map: this.textTex('$_', '#a6e3a1'), transparent: true }));
-      label.position.set(x * TILE + TILE / 2, -((y + 1) * TILE) + TILE * 1.3, -4); this.roomGroup.add(label);
-    }
-
-    // 카메라를 바로 그 자리로
-    this.camPos.set(0, 0, 0);
+    (this.scene.fog as THREE.Fog).color.set(m.fog); (this.scene.background as THREE.Color).set(m.fog).multiplyScalar(0.35);
+    this.key.color.set(m.key);
+    const g = this.engine.u; g.uExposure.value = m.exposure; g.uLift.value.set(...m.lift); g.uGain.value.set(...m.gain); g.uSat.value = m.sat;
+    this.fx.setRoom(m, r.w * TILE, r.h * TILE, b.floorY, { tiles: this.tiles, w: r.w, theme: r.theme, lamps: r.decor.filter(q => q.kind === 'lamp').map(q => q.x) });
+    monday.value = 1;
   }
-
-  private textTex(text: string, color: string) {
-    const cv = document.createElement('canvas'); cv.width = 64; cv.height = 32;
-    const c = cv.getContext('2d')!; c.fillStyle = color; c.font = 'bold 22px monospace'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 32, 17);
-    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+  /** 지금까지 그리던 적 · 줍는 것을 효과 없이 치운다. 주인공과 카메라는 다음 프레임에 새 자리에 바로 서고, 0.4초 동안 나오는 적은 빛기둥 없이 선다 */
+  private forget() {
+    for (const a of this.actors.values()) this.drop(a); this.actors.clear();
+    for (const p of this.props.values()) { this.dyn.remove(p.m, p.ring); (p.ring.material as THREE.Material).dispose(); } this.props.clear();
+    this.camInit = false; this.last.init = false; this.roomT = 0; this.shake = 0; this.kick.set(0, 0); this.hurt = 0;
   }
+  /** 되살아났다: 같은 방을 처음부터 다시 한다. 지난번의 적이 터지거나 새 적이 빛기둥에서 나오지 않는다 (주인공의 조각은 시작 자리에서 모인다) */
+  restart() {
+    this.forget(); this.fx.clear(); this.stride = 0; this.alarmLight.intensity = 0; for (const l of this.flashes) l.intensity = 0;
+    for (const i of this.broken) { const g = this.built?.glass.get(i); if (g) g.visible = true; } this.broken.clear();
+  }
+  /** 옥상 전광판의 진짜 시각 (다섯 글자까지) */
+  cityClock(text: string) { cityClock(text); }
 
   /** 화면 좌표 → 시뮬레이션 좌표 (z=0 평면) */
-  screenToWorld(sx: number, sy: number, w: number, h: number) {
-    const v = new THREE.Vector3((sx / w) * 2 - 1, -(sy / h) * 2 + 1, 0.5).unproject(this.camera);
-    const dir = v.sub(this.camera.position).normalize();
-    const t = -this.camera.position.z / dir.z;
-    const p = this.camera.position.clone().add(dir.multiplyScalar(t));
-    return { x: p.x, y: -p.y };
-  }
+  screenToWorld(sx: number, sy: number, w: number, h: number) { const q = this.engine.toWorld(sx / w, sy / h); return { x: q.x, y: -q.y }; }
+  private tmp = new THREE.Vector3(); private tmp2 = new THREE.Vector3(); private mtx = new THREE.Matrix4(); private quat = new THREE.Quaternion(); private scl = new THREE.Vector3(); private zAxis = new THREE.Vector3(0, 0, 1); private col = new THREE.Color();
+  /** 조준점: 화면 흔들림을 뺀 시뮬레이션 자리 (흔들려도 겨눈 곳은 그대로다) */
+  aimPoint(sx: number, sy: number, w: number, h: number) { const q = this.screenToWorld(sx, sy, w, h); return { x: q.x - this.off.x, y: q.y + this.off.y }; }
+  /** 이번 프레임에 흔들림으로 밀린 만큼 (y 위) */
+  private off = new THREE.Vector2();
+  /** 번쩍임 줄이기 (설정): 경보등 · 다쳤을 때 · 조준선은 깜빡이지 않고, 총구 불빛 · 붉은 화면 · 보스의 마지막은 약하게 */
+  calm = false;
+  /** 시뮬레이션 좌표 → 화면 좌표(CSS px). 말풍선 · 표시를 붙일 때 */
+  worldToScreen(x: number, y: number, w: number, h: number) { const q = this.engine.toScreen(x, -y); return { x: q.u * w, y: q.v * h }; }
 
   // ---------- 매 프레임 ----------
-  /** me: 화면에서 예측한 내 위치 (있으면 서버 위치 대신 쓴다. 즉시 반응) */
-  draw(prev: SnapMsg | null, s: SnapMsg, t: number, aim: number, dt: number, now: number, fresh: boolean, me: { x: number; y: number; crouch: boolean } | null = null) {
-    if (!this.room) return;
-    const lerp = (a: number, b: number) => a + (b - a) * t;
-    const pp = prev ?? s;
-    const px = me ? me.x : lerp(pp.p.x, s.p.x), py = me ? me.y : lerp(pp.p.y, s.p.y);
-    const crouch = me ? me.crouch : s.p.crouch;
+  draw(prev: SnapMsg | null, s: SnapMsg, t: number, aim: number, dt: number, now: number) {
+    if (!this.room || !this.built) return;
+    if (prev?.dead && !s.dead) prev = null; // 막 되살아났다: 쓰러진 자리와 잇지 않는다
+    const b = this.built, mood = b.dress.mood, lerp = (a: number, c: number) => a + (c - a) * t, pp = prev ?? s;
+    const gdt = dt * (s.slowmo ? SLOWMO.world : 1), pdt = dt * (s.slowmo ? SLOWMO.player : 1);
+    this.time += gdt; this.roomT += gdt; G.uTime.value = this.time;
+    const px = lerp(pp.p.x, s.p.x), py = lerp(pp.p.y, s.p.y), ev = s.events as readonly string[];
 
-    // 플레이어
-    const P = this.player;
-    P.group.position.set(px, -py, 0);
-    P.group.visible = !s.dead || Math.floor(now / 80) % 2 === 0;
-    const moving = Math.abs(px - this.lastPx) > 0.05; this.lastPx = px;
-    const walkFrame = moving && Math.floor(now / 140) % 2 === 1;
-    P.stand.visible = !crouch && !walkFrame; P.walk.visible = !crouch && walkFrame; P.crouch.visible = crouch;
-    const face = Math.cos(aim) >= 0 ? 1 : -1;
-    for (const m of [P.stand, P.walk, P.crouch]) {
-      m.scale.x = face;
-      (m.material as THREE.MeshStandardMaterial).emissive.setHex(s.p.hurt && Math.floor(now / 60) % 2 ? 0xf38ba8 : 0x000000);
+    // 불
+    this.lit += ((s.lights ? 1 : 0) - this.lit) * Math.min(1, dt * 6); if (Math.abs(this.lit - (s.lights ? 1 : 0)) < 0.004) this.lit = s.lights ? 1 : 0;
+    G.uLit.value = this.lit; G.uEnv.value = 0.25 + 0.75 * this.lit;
+
+    // 주인공
+    const L = this.last, f = this.pf;
+    if (!L.init) { L.x = px; L.y = py; L.vx = L.vy = 0; L.init = true; }
+    if (dt > 0) { L.vx = damp(L.vx, (px - L.x) / Math.max(dt, 1e-3) / (pdt / dt), 24, dt); L.vy = damp(L.vy, -(py - L.y) / Math.max(dt, 1e-3) / (pdt / dt), 30, dt); }
+    L.x = px; L.y = py;
+    f.face = Math.cos(aim) >= 0 ? 1 : -1; f.vx = L.vx; f.vy = L.vy; f.ground = s.p.ground; f.crouch = s.p.crouch; f.aim = aim; f.grab = s.p.melee; f.hp = s.p.hp / PLAYER.hp;
+    f.fired = ev.includes('fire') || ev.includes('jam'); f.hurt = ev.includes('hit'); f.alert = 2; f.magIn = s.gun.magIn; f.grip = s.gun.grip; f.open = s.gun.open; f.wall = this.rayLen(px, py - (s.p.crouch ? 18 : 36), aim, 60);
+    f.act = ev.includes('eject') ? 'eject' : ev.includes('insert') ? 'insert' : ev.some(e => e === 'rack' || e === 'rack-waste' || e === 'unjam') ? 'rack' : ev.includes('grab') ? 'grab' : null;
+    const P = this.player; P.root.position.set(snap(px), snap(-py), 0);
+    // 쓰러짐: 무너지고 → 조각으로 흩어지고 → 되살아나면 조각이 다시 모인다
+    if (s.dead) { this.deadT += dt; P.die(Math.min(1, this.deadT / 0.9), this.deadDir, pdt, this.time); this.gather = 1; }
+    else { this.deadT = 0; this.gather = Math.max(0, this.gather - dt / 0.35); P.update(f, pdt, this.time); }
+    if (f.hurt) { const q = prev?.bullets.filter(k => k.enemy).sort((a, c) => Math.hypot(a.x - px, a.y - py) - Math.hypot(c.x - px, c.y - py))[0]; this.deadDir = (q?.vx ?? -f.face) > 0 ? 1 : -1; }
+    const pu = P.mat.u; pu.uDissolve.value = s.dead ? Math.max(0, Math.min(1, (this.deadT - 0.75) / 0.5)) : this.gather * 0.9; pu.uFlash.value.set(1, 0.35, 0.4, s.p.hurt && !s.dead ? (this.calm ? 0.28 : Math.floor(now / 90) % 2 ? 0.5 : 0) : 0);
+    b.baker.probe(px, -py + 34, 0, this.lit, pu.uCube.value); pu.uRim.value.set(mood.rim).multiplyScalar(mood.rimPower * (0.4 + 0.6 * this.lit));
+    if (s.p.ground && !L.ground) this.fx.dust(px, -py, 8);
+    if (s.p.ground && !s.dead && Math.abs(L.vx) > 60) { this.stride += Math.abs(L.vx) * pdt; if (this.stride > 48) { this.stride = 0; this.fx.step(px, -py, L.vx > 0 ? 1 : -1); } }
+    L.ground = s.p.ground;
+
+    this.drawFoes(prev, s, lerp, gdt, dt, now, ev);
+    this.drawBullets(s, t);
+    this.drawProps(s, dt, now);
+
+    // 유리
+    for (const i of s.broken) if (!this.broken.has(i)) { this.broken.add(i); const g = b.glass.get(i); if (g) { g.visible = false; this.fx.shatter(g.position.x, g.position.y, TILE, px < g.position.x ? 1 : -1); } }
+    if (this.broken.size > s.broken.length) { const now2 = new Set(s.broken); for (const i of this.broken) if (!now2.has(i)) { this.broken.delete(i); const g = b.glass.get(i); if (g) g.visible = true; } }
+    // 문 · 스위치 표시등
+    if (b.door) { const lock = !!s.boss; b.door.glow.color.set(lock ? '#ff4060' : '#a6e3a1').multiplyScalar(lock ? 1.6 + 0.8 * Math.sin(now / 240) : 2.4); }
+    for (const w of b.switches) w.color.set(s.lights ? '#a6e3a1' : '#f9e2af').multiplyScalar(3);
+
+    // 총구 화염 · 맞은 자리
+    for (const q of s.flashes) {
+      const l = this.flashes.find(x => x.intensity < 6) ?? this.flashes[0]; l.color.setHex(q.enemy ? 0xff7a4a : 0xffcf80); l.intensity = (q.enemy ? 420 : 900) * (this.calm ? 0.33 : 1);
+      if (q.enemy) { const a = this.nearest(q.x, q.y); const at = (a ? a.m.muzzle(this.tmp) : this.tmp.set(q.x, -q.y, 0)).setZ(0); if (a) a.f.fired = true; l.position.copy(at).setZ(at.z + 22); this.fx.muzzle(at.x, at.y, at.z, a ? a.f.aim ?? a.aim : 0, true); }
+      else { const at = P.muzzle(this.tmp).setZ(0); l.position.copy(at).setZ(at.z + 22); this.fx.muzzle(at.x, at.y, at.z, aim, false); this.fx.casing(at.x - Math.cos(aim) * 7, at.y + Math.sin(aim) * 7 + 2, 2, f.face); this.kick.set(-Math.cos(aim) * 5, Math.sin(aim) * 5); this.shake = Math.max(this.shake, 2.4); }
     }
-    P.arm.position.set(0, crouch ? 18 : 36, 2);
-    P.arm.rotation.z = -aim;
-    P.arm.scale.y = face * 0.75;
-    P.arm.visible = !s.p.melee;
+    for (const i of s.impacts) {
+      const near = this.nearest(i.x, i.y), a = Math.atan2(py - 36 - i.y, px - i.x);
+      const kind = ev.includes('ricochet') && near ? 'armor' : near && Math.abs(near.x - i.x) < 40 ? 'body' : this.glassNear(i.x, i.y) ? 'glass' : 'wall';
+      const foe = prev?.bullets.some(q => q.enemy && passes(q, i.x, i.y)) ?? false;
+      this.fx.impact(i.x, -i.y, 2, Math.cos(a), -Math.sin(a), kind, near ? HUE[near.kind] : undefined, !foe);
+    }
+    if (f.hurt) { this.fx.impact(px, -py + 34, 2, -this.deadDir, 0, 'body', '#89b4fa'); this.shake = 11; this.hurt = this.calm ? 0.35 : 1; }
+    if (ev.includes('boss-down')) this.shake = 18;
+    for (const l of this.flashes) l.intensity *= Math.pow(1e-12, gdt);
+    this.hurt = Math.max(s.p.hp <= 1 && !s.dead ? 0.16 + 0.05 * Math.sin(now / 320) : 0, this.hurt - dt * 1.8);
 
-    // 적
-    const seen = new Set<number>();
-    const prevE = new Map((prev?.enemies ?? []).map(e => [e.id, e]));
+    // 월요일 아침이 데려온 아침놀은 돌려보내면 꺼진다
+    monday.value = damp(monday.value, s.boss ? 1 : 0, 1.2, dt);
+    this.fx.slow = this.slow; this.fx.calm = this.calm; this.fx.update(gdt, this.time, this.lit, this.camLook);
+    this.slow += ((s.slowmo ? 1 : 0) - this.slow) * Math.min(1, dt * 7);
+    this.moveCamera(px, py, aim, dt, mood.keyPower);
+    const g = this.engine.u; g.uSlow.value = this.slow; g.uHurt.value = this.hurt;
+    this.engine.bloom = 0.5 + 0.3 * this.slow;
+    this.engine.render(mood.reflect > 0 ? { y: b.floorY, k: mood.reflect, hide: this.hide } : null);
+  }
+  private stride = 0; private deadT = 0; private gather = 0; private deadDir: 1 | -1 = -1;
+
+  private nearest(x: number, y: number): Actor | null {
+    let best: Actor | null = null, bd = 90; for (const a of this.actors.values()) { if (a.dying > 0.12) continue; const d = Math.hypot(a.x - x, a.y - ENEMY[a.kind as never as keyof typeof ENEMY].h * 0.6 - y); if (d < bd) { bd = d; best = a; } } return best;
+  }
+  private glassNear(x: number, y: number) { const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE); return this.broken.has(ty * (this.room?.w ?? 0) + tx) || this.tiles[ty * (this.room?.w ?? 0) + tx] === 4; }
+
+  private drawFoes(prev: SnapMsg | null, s: SnapMsg, lerp: (a: number, b: number) => number, gdt: number, dt: number, now: number, ev: readonly string[]) {
+    const b = this.built!, mood = b.dress.mood, seen = new Set<number>(), before = new Map((prev?.enemies ?? []).map(e => [e.id, e]));
     for (const e of s.enemies) {
       seen.add(e.id);
-      let a = this.actors.get(e.id);
-      if (!a) { a = this.makeActor(e); this.actors.set(e.id, a); }
-      a.fade = toward(a.fade, e.seen ? 1 : DIM, dt);
-      a.extra = e.fade;
-      // 모놀리스의 통풍구: 열렸을 때 빛난다 (이때만 맞는다)
-      if (a.vent) { a.ventGlow = e.vuln ? 0.75 + 0.25 * Math.sin(now / 60) : 0.12; a.vent.scale.x = -e.dir; }
-      this.setFade(a);
-      const p0 = prevE.get(e.id) ?? e;
-      const ex = lerp(p0.x, e.x), ey = lerp(p0.y, e.y);
-      a.group.position.set(ex, -ey, 0);
-      a.group.visible = true;
-      a.body.scale.x = -e.dir; // 그림은 왼쪽을 본다
-      const bob = Math.abs(ex - a.lastX) > 0.2 ? Math.sin(now / 90) * 1.5 : 0;
-      a.body.position.y = bob; a.lastX = ex;
-      const d = ENEMY[e.kind];
-      const ang = e.aim ?? (e.dir > 0 ? 0 : Math.PI);
-      a.gun.position.set(0, d.h * 0.7, 3); a.gun.rotation.z = -ang; a.gun.scale.y = Math.cos(ang) >= 0 ? 1 : -1;
-      // 드론은 살짝 흔들린다
-      if (d.flying) a.body.rotation.z = Math.sin(now / 120 + e.id) * 0.08;
-      // 조준선: 쏘기 전에 빨갛게 보인다
-      a.laser.visible = e.aim !== null;
-      if (e.aim !== null) {
-        const len = this.rayLen(ex, ey - d.h * 0.7, e.aim);
-        const pos = a.laser.geometry.attributes.position as THREE.BufferAttribute;
-        pos.setXYZ(0, 0, d.h * 0.7, 4); pos.setXYZ(1, Math.cos(e.aim) * len, d.h * 0.7 - Math.sin(e.aim) * len, 4); pos.needsUpdate = true;
-        (a.laser.material as THREE.LineBasicMaterial).opacity = (0.5 + 0.4 * Math.sin(now / 40)) * a.fade;
-      }
-      (a.body.material as THREE.MeshStandardMaterial).emissive.setHex(e.grabbed ? 0x585b70 : 0x000000);
+      let a = this.actors.get(e.id); if (!a) { a = this.spawn(e); this.actors.set(e.id, a); if (this.roomT > 0.4) this.fx.warp(e.x, -e.y, ENEMY[e.kind].h, HUE[e.kind], false); } // 나중에 나온 적: 빛기둥에서 나온다
+      const p0 = before.get(e.id) ?? e, far = Math.hypot(p0.x - e.x, p0.y - e.y) > 60, x = far ? e.x : lerp(p0.x, e.x), y = far ? e.y : lerp(p0.y, e.y), f = a.f, d = ENEMY[e.kind];
+      if (dt > 0 && !far) { const k = Math.max(gdt, 1e-3); a.vx = damp(a.vx, (x - a.x) / k, 16, dt); a.vy = damp(a.vy, -(y - a.y) / k, 16, dt); }
+      a.x = x; a.y = y;
+      f.face = e.dir; f.vx = a.vx; f.vy = a.vy; f.aim = e.aim; f.alert = e.aim !== null ? 2 : e.alert ? 1 : 0; f.hurt = e.hp < a.hp; f.hp = e.hp; f.vuln = e.vuln; f.grab = e.grabbed; f.summon = !!d.boss && ev.includes('summon');
+      if (e.kind === 'monday' && f.phase !== e.phase && (e.phase === 'warp' || e.phase === 'appear')) this.fx.warp(x, -y, d.h, '#ffb98a'); f.phase = e.phase;
+      if (f.hurt) a.flash = 1; a.hp = e.hp; if (e.aim !== null) a.aim = e.aim;
+      a.m.root.position.set(snap(x), snap(-y), 0);
+      a.m.update(f, gdt, this.time); f.fired = false;
+      a.seen = damp(a.seen, e.seen ? 1 : 0, 12, dt); a.spawn = Math.min(1, a.spawn + dt * 3); a.flash = Math.max(0, a.flash - dt * 7);
+      const u = a.m.mat.u, vis = a.seen > 0.99 ? 1 : a.seen;
+      u.uGhost.value = 1 - vis; u.uFade.value = a.spawn * e.fade; // 시야선 밖이면 흐리게 (materials.ts)
+      u.uDissolve.value = e.fade < 1 ? 0.75 * (1 - e.fade) : 0; u.uFlash.value.set(1, 1, 1, a.flash * 0.85);
+      (a.m.root.children[0] as THREE.Mesh).castShadow = vis > 0.6;
+      b.baker.probe(x, -y + d.h * 0.5, 0, this.lit, u.uCube.value); u.uRim.value.set(mood.rim).multiplyScalar(mood.rimPower * (0.45 + 0.55 * this.lit));
+      if (e.aim === null) a.laser.group.visible = false;
+      else { const from = a.m.muzzle(this.tmp).setZ(0); a.laser.update(from, e.aim, e.wind, vis, now, this.calm, q => this.rayLen(from.x, -from.y, q)); }
     }
-    // 쓰러진 적: 그 자리에서 서서히 사라진다
     for (const [id, a] of this.actors) if (!seen.has(id)) {
-      a.fade -= dt / FADE_TIME; a.laser.visible = false;
-      if (a.fade <= 0) { this.removeActor(a); this.actors.delete(id); } else this.setFade(a);
+      const D = DIE_TIME[a.kind] ?? DIE;
+      if (a.dying === 0) { a.dir = this.last.x < a.x ? 1 : -1; const d = ENEMY[a.kind as keyof typeof ENEMY]; this.fx.burst(a.x, -a.y, d.w * 1.6, d.h, HUE[a.kind] ?? '#ffffff', a.dir, a.kind === 'monolith' ? 40 : d.boss ? 160 : 42); a.laser.group.visible = false; a.flash = 1; if (!ev.includes('boss-down')) this.shake = Math.max(this.shake, 4); }
+      a.dying += gdt / D; a.flash = Math.max(0, a.flash - dt * 9);
+      if (a.dying >= 1) { this.drop(a); this.actors.delete(id); continue; }
+      a.m.die(a.dying, a.dir, gdt, this.time);
+      const u = a.m.mat.u; u.uGhost.value = 0; u.uFade.value = 1; u.uDissolve.value = Math.max(0, (a.dying - 0.22) / 0.78); u.uFlash.value.set(1, 1, 1, a.flash * 0.8);
     }
+  }
+  private spawn(e: EnemyView): Actor {
+    const m = makeFoe(e.kind); m.mat.u.uEdge.value.set(HUE[e.kind] ?? '#89dceb');
+    const laser = new Aim(ENEMY[e.kind]);
+    this.dyn.add(m.root); this.aims.add(laser.group);
+    return { m, kind: e.kind, id: e.id, f: { ...IDLE_FRAME, face: e.dir }, x: e.x, y: e.y, vx: 0, vy: 0, seen: e.seen ? 1 : 0, hp: e.hp, laser, dying: 0, dir: 1, flash: 0, spawn: 0, aim: e.dir > 0 ? 0 : Math.PI };
+  }
+  private drop(a: Actor) { this.dyn.remove(a.m.root); this.aims.remove(a.laser.group); a.laser.dispose(); a.m.dispose(); }
 
-    // 탄
-    const seenB = new Set<number>();
-    // 탄은 서버가 보낸 방향(vx, vy)으로 돌리고, 다음 스냅샷까지는 그 방향으로 이어 그린다 (뚝뚝 끊기지 않게)
-    const ahead = t * TICK * (s.slowmo ? SLOWMO.world : 1);
-    for (const b of s.bullets) {
-      seenB.add(b.id);
-      let m = this.bullets.get(b.id);
-      if (!m) { m = new THREE.Mesh(this.bulletGeo, this.bulletMat); this.bullets.set(b.id, m); this.dyn.add(m); }
-      // 시야선 밖의 탄은 살짝 흐리게
-      m.material = b.enemy ? (b.seen ? this.enemyBulletMat : this.enemyBulletDim) : (b.seen ? this.bulletMat : this.bulletDim);
-      m.rotation.z = Math.atan2(-b.vy, b.vx);
-      m.scale.set(b.enemy ? 0.7 : 0.55, b.enemy ? 2 : 0.6, b.enemy ? 2 : 0.6); // 내 탄: 아주 얇고 짧은 줄기(약 10px), 적 탄: 짧고 조금 굵게 (피할 수 있게 잘 보이도록)
-      m.position.set(b.x + b.vx * ahead, -(b.y + b.vy * ahead), 4);
+  private drawBullets(s: SnapMsg, t: number) {
+    const ahead = t * TICK * (s.slowmo ? SLOWMO.world : 1); let n = 0, k = 0;
+    for (const q of s.bullets) {
+      const a = Math.atan2(-q.vy, q.vx); this.quat.setFromAxisAngle(this.zAxis, a); this.tmp.set(q.x + q.vx * ahead, -(q.y + q.vy * ahead), 5);
+      if (q.enemy) { if (k >= 120) continue; this.mtx.compose(this.tmp, this.quat, this.scl.set(PX * 9, PX * 3, PX * 3)); this.enemyMesh.setMatrixAt(k, this.mtx); this.enemyMesh.setColorAt(k, this.col.setRGB(5, 0.7, 0.75).multiplyScalar(q.seen ? 1 : 0.3)); k++; }
+      else { if (n >= 40) continue; this.mtx.compose(this.tmp, this.quat, this.scl.set(PX * 34, PX, PX)); this.bulletMesh.setMatrixAt(n, this.mtx); n++; }
     }
-    for (const [id, m] of this.bullets) if (!seenB.has(id)) { this.dyn.remove(m); this.bullets.delete(id); }
-
-    // 바닥의 탄창
-    const seenM = new Set<number>();
-    for (const g of s.mags) {
-      seenM.add(g.id);
-      let it = this.mags.get(g.id);
-      if (!it) {
-        const mat = this.magMat.clone(); mat.transparent = true; mat.opacity = 0;
-        it = { m: new THREE.Mesh(this.magGeo, mat), fade: 0 };
-        this.mags.set(g.id, it); this.dyn.add(it.m);
-      }
-      it.fade = toward(it.fade, g.seen ? 1 : DIM, dt);
-      (it.m.material as THREE.MeshStandardMaterial).opacity = it.fade;
-      it.m.position.set(g.x, -g.y + 6 + Math.sin(now / 300 + g.id) * 2, 6); it.m.rotation.y = now / 600;
-    }
-    for (const [id, it] of this.mags) if (!seenM.has(id)) {
-      it.fade -= dt / FADE_TIME;
-      if (it.fade <= 0) { this.dyn.remove(it.m); (it.m.material as THREE.Material).dispose(); this.mags.delete(id); }
-      else (it.m.material as THREE.MeshStandardMaterial).opacity = it.fade;
-    }
-
-    // 커피
-    const seenI = new Set<number>();
-    for (const it of s.items) {
-      seenI.add(it.id);
-      let v = this.items.get(it.id);
-      if (!v) {
-        const sm = (this.coffeePart ??= spriteMesh(SPRITES.COFFEE)); const mat = (sm.material as THREE.MeshStandardMaterial).clone(); mat.alphaTest = 0.01; mat.opacity = 0;
-        mat.emissive.setHex(0x3a2a10); v = { m: new THREE.Mesh(sm.geometry, mat), fade: 0 };
-        this.items.set(it.id, v); this.dyn.add(v.m);
-      }
-      v.fade = toward(v.fade, it.seen ? 1 : DIM, dt);
-      (v.m.material as THREE.MeshStandardMaterial).opacity = v.fade;
-      v.m.position.set(it.x, -it.y + 2 + Math.sin(now / 350 + it.id) * 1.5, 6);
-    }
-    for (const [id, v] of this.items) if (!seenI.has(id)) {
-      v.fade -= dt / FADE_TIME;
-      if (v.fade <= 0) { this.dyn.remove(v.m); (v.m.material as THREE.Material).dispose(); this.items.delete(id); }
-      else (v.m.material as THREE.MeshStandardMaterial).opacity = v.fade;
-    }
-
-    // 경보기: 울리는 동안 빨갛게 깜빡인다. 부서지면 꺼진다.
-    // 다시 하면 경보기 번호가 바뀌므로 자리로 묶는다 (같은 상자 · 불빛을 다시 쓴다. 불빛 수가 바뀌면 재질을 모두 다시 만들어 끊긴다)
-    const seenS = new Set<string>();
-    for (const a of s.sirens) {
-      const key = `${a.x},${a.y}`;
-      seenS.add(key);
-      let v = this.sirens.get(key);
-      if (!v) {
-        const box = new THREE.Mesh(new THREE.BoxGeometry(14, 14, 6), new THREE.MeshStandardMaterial({ color: 0x45475a, emissive: 0xf38ba8, emissiveIntensity: 0.4 }));
-        box.position.set(a.x, -a.y, -10);
-        const light = new THREE.PointLight(0xff3050, 0, 360, 1); light.position.set(a.x, -a.y, 30);
-        v = { box, light }; this.sirens.set(key, v); this.dyn.add(box, light);
-      }
-      const mat = v.box.material as THREE.MeshStandardMaterial;
-      const blink = a.t >= 0 && Math.floor(now / 150) % 2 === 0;
-      mat.emissiveIntensity = !a.alive ? 0 : a.t >= 0 ? (blink ? 3 : 0.6) : 0.4;
-      mat.color.setHex(a.alive ? 0x45475a : 0x1e1e2e);
-      v.light.intensity = blink ? 160 : 0;
-    }
-    for (const [key, v] of this.sirens) if (!seenS.has(key)) { v.light.intensity = 0; (v.box.material as THREE.MeshStandardMaterial).emissiveIntensity = 0; }
-
-    // 유리: 깨진 것은 숨긴다 (다시 하면 되살아난다)
-    const broken = new Set(s.broken);
-    for (const [i, g] of this.glass) g.visible = !broken.has(i);
-
-    // 불: 어두운 방은 형광등이 꺼지고 전체가 어두워진다 (서서히)
-    this.lit += ((s.lights ? 1 : 0) - this.lit) * Math.min(1, dt * 5);
-    for (const l of this.lampLights) l.intensity = 90 * this.lit;
-    for (const b of this.lampBars) (b.material as THREE.MeshBasicMaterial).color.setScalar(0.25 + 0.75 * this.lit);
-    for (const sl of this.switchLamps) (sl.material as THREE.MeshBasicMaterial).color.setHex(s.lights ? 0xa6e3a1 : 0x585b70);
-    this.hemi.intensity = 0.25 + 0.65 * this.lit;
-
-    // 총구 화염 · 불꽃
-    for (const f of fresh ? s.flashes : []) {
-      const l = this.flashLights.find(x => x.intensity < 0.5) ?? this.flashLights[0];
-      l.color.setHex(f.enemy ? 0xff8a5b : 0xffd27a); l.intensity = 260; l.position.set(f.x, -f.y, 30);
-      if (!f.enemy) this.shake = Math.max(this.shake, 3);
-      this.spark(f.x, f.y, f.enemy ? 0xff8a5b : 0xffe08a, 4);
-    }
-    if (fresh) for (const i of s.impacts) this.spark(i.x, i.y, 0xbac2de, 6);
-    if (fresh && s.events.includes('hit')) this.shake = 10;
-    for (const l of this.flashLights) l.intensity *= Math.pow(0.002, dt);
-    for (const sp of this.sparks) { sp.life -= dt; sp.v.y -= 600 * dt; sp.m.position.addScaledVector(sp.v, dt); sp.m.scale.setScalar(Math.max(0.01, sp.life * 3)); }
-    for (const sp of this.sparks.filter(x => x.life <= 0)) { this.dyn.remove(sp.m); }
-    this.sparks = this.sparks.filter(x => x.life > 0);
-    for (const b of this.blinkers) b.visible = Math.sin(now / 200 + b.position.x) > -0.6;
-
-    // 슬로모션: 화면이 차가워지고 카메라가 다가간다
-    this.slow += ((s.slowmo ? 1 : 0) - this.slow) * Math.min(1, dt * 6);
-    this.ambient.color.setRGB(0.53 - 0.25 * this.slow, 0.56 - 0.05 * this.slow, 0.75 + 0.25 * this.slow);
-    this.ambient.intensity = 0.35 + 0.75 * this.lit;
-    this.bloom.strength = 0.85 + 0.6 * this.slow;
-
-    // 카메라: 살짝 위에서 내려다보며 따라간다 (조준 방향으로 조금 앞을 본다)
-    const W = this.room.w * TILE;
-    const narrow = this.camera.aspect < 1;
-    // 방 높이(천장~바닥)가 화면에 꽉 차는 거리. 슬로모션에는 플레이어 쪽으로 다가간다
-    const roomH = this.room.h * TILE;
-    const fit = (roomH * 1.06) / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
-    const dist = (narrow ? Math.max(fit, 900) : fit) - 120 * this.slow;
-    // 방 바깥(빈 공간)이 보이지 않게 카메라를 방 안에 묶는다
-    const halfW = dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect * 0.92;
-    const lookX = W <= halfW * 2 ? W / 2 : Math.max(halfW, Math.min(W - halfW, px + Math.cos(aim) * 60));
-    const lookY = (-roomH / 2 + 6) * (1 - this.slow) + (-py + 60) * this.slow;
-    const target = new THREE.Vector3(lookX + 40 * this.slow, lookY + 40 - 20 * this.slow, dist);
-    if (this.camPos.lengthSq() === 0) { this.camPos.copy(target); this.camLook.set(lookX, lookY, 0); }
-    this.camPos.lerp(target, Math.min(1, dt * 5));
-    this.camLook.lerp(new THREE.Vector3(lookX, lookY, 0), Math.min(1, dt * 6));
-    this.shake *= Math.pow(0.001, dt);
-    this.camera.position.copy(this.camPos).add(new THREE.Vector3((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake, 0));
-    this.camera.lookAt(this.camLook);
-    this.camera.rotation.z += -0.03 * this.slow;
-
-    this.composer.render(dt);
+    this.bulletMesh.count = n; this.enemyMesh.count = k; this.bulletMesh.instanceMatrix.needsUpdate = true; this.enemyMesh.instanceMatrix.needsUpdate = true; if (this.enemyMesh.instanceColor) this.enemyMesh.instanceColor.needsUpdate = true;
   }
 
-  // 돌려 쓰는 도형 · 재질 (탄 · 탄창은 계속 생겼다 사라지므로 새로 만들지 않는다)
-  private bulletGeo = new THREE.BoxGeometry(18, 1.2, 1.2);
-  private bulletMat = new THREE.MeshBasicMaterial({ color: 0xfff1c4 });
-  private enemyBulletMat = new THREE.MeshBasicMaterial({ color: 0xff6b6b });
-  private bulletDim = new THREE.MeshBasicMaterial({ color: 0xfff1c4, transparent: true, opacity: DIM });
-  private enemyBulletDim = new THREE.MeshBasicMaterial({ color: 0xff6b6b, transparent: true, opacity: DIM });
-  private magGeo = new THREE.BoxGeometry(8, 12, 5);
-  private magMat = new THREE.MeshStandardMaterial({ color: 0x313244, emissive: 0xf9e2af, emissiveIntensity: 0.5 });
-  /** 적 그림: 종류마다 텍스처와 판 하나를 만들어 두고, 재질만 적마다 따로 (맞을 때 색을 바꾸므로) */
-  private actorParts = new Map<string, { body: THREE.Mesh; gun: THREE.Mesh }>();
-
-  /** 적 하나의 보이는 정도를 그림에 반영 (몸 · 통풍구는 투명도, 총 · 그림자는 시야선 안일 때만. 쓰러져 사라질 때도 같다) */
-  private setFade(a: Actor) {
-    (a.body.material as THREE.MeshStandardMaterial).opacity = a.fade * a.extra;
-    a.gun.visible = !a.noGun && a.fade > 0.6;
-    a.shadow.visible = !a.flying && a.fade > 0.6;
-    if (a.vent) (a.vent.material as THREE.MeshBasicMaterial).opacity = a.ventGlow * a.fade * a.extra;
-  }
-
-  private removeActor(a: Actor) {
-    this.dyn.remove(a.group);
-    (a.body.material as THREE.Material).dispose();
-    a.laser.geometry.dispose(); (a.laser.material as THREE.Material).dispose();
-    if (a.vent) (a.vent.material as THREE.Material).dispose(); // 텍스처 · 판은 함께 쓰므로 그대로 둔다
-  }
-  /** 모놀리스 통풍구 · 커피 그림: 텍스처와 판은 하나만 만들어 함께 쓴다 */
-  private ventPart: THREE.Mesh | null = null;
-  private coffeePart: THREE.Mesh | null = null;
-
-  private makeActor(e: EnemyView): Actor {
-    const ROWS: Record<string, readonly string[]> = {
-      bug: SPRITES.BUG, npe: SPRITES.NPE, conflict: SPRITES.CONFLICT, debt: SPRITES.DEBT, legacy: SPRITES.LEGACY, qa: SPRITES.QA,
-      drone: SPRITES.DRONE, merge: SPRITES.MERGE, monolith: SPRITES.MONOLITH, monday: SPRITES.MONDAY,
+  /** 바닥의 탄창 · 커피 · 경보기 */
+  private drawProps(s: SnapMsg, dt: number, now: number) {
+    const seen = new Set<string>();
+    const put = (key: string, geo: THREE.BufferGeometry, x: number, y: number, vis: boolean, ring: number, spin: boolean) => {
+      seen.add(key); let p = this.props.get(key);
+      if (!p) { const m = new THREE.Mesh(geo, this.propMat); m.castShadow = true; const rm = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: ring, map: this.dotTex, transparent: true, opacity: 0, depthWrite: false, ...ADD })); rm.rotation.x = -Math.PI / 2; p = { m, fade: 0, ring: rm }; this.props.set(key, p); this.dyn.add(m, rm); }
+      p.fade = damp(p.fade, 1, 12, dt); p.m.scale.setScalar(p.fade > 0.9 ? 1 : p.fade); p.m.material = vis ? this.propMat : this.propDim; p.m.position.set(snap(x), snap(-y + (spin ? 3 + Math.sin(now / 420 + x) * 1.6 : 0)), 4);
+      p.ring.position.set(x, -y + 0.7, 4); p.ring.scale.set(52, 30, 1); (p.ring.material as THREE.MeshBasicMaterial).opacity = (0.5 + 0.2 * Math.sin(now / 260 + x)) * p.fade * (vis ? 1 : 0.35);
     };
-    const rows = ROWS[e.kind] ?? SPRITES.BUG;
-    let parts = this.actorParts.get(e.kind);
-    if (!parts) { parts = { body: spriteMesh(rows), gun: spriteMesh(e.kind === 'qa' ? SPRITES.QA_GUN : SPRITES.ENEMY_GUN, 'left') }; this.actorParts.set(e.kind, parts); }
-    const mat = (parts.body.material as THREE.MeshStandardMaterial).clone();
-    // 서서히 나타나고 흐려지게: 투명도로 섞는다 (그림의 빈칸은 여전히 버린다)
-    mat.alphaTest = 0.01; mat.opacity = 0;
-    const body = new THREE.Mesh(parts.body.geometry, mat);
-    const gun = new THREE.Mesh(parts.gun.geometry, parts.gun.material);
-    const laserGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-    const laser = new THREE.Line(laserGeo, new THREE.LineBasicMaterial({ color: 0xff4060, transparent: true, opacity: 0.8 }));
-    const shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
-    shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.5;
-    const group = new THREE.Group(); group.add(body, gun, laser, shadow);
-    let vent: THREE.Mesh | null = null;
-    if (e.kind === 'monolith') {
-      // 통풍구 판: 몸 가운데쯤에 겹친다
-      const v = (this.ventPart ??= spriteMesh(SPRITES.MONOLITH_VENT));
-      const vm = new THREE.MeshBasicMaterial({ map: (v.material as THREE.MeshStandardMaterial).map, transparent: true, opacity: 0, toneMapped: false });
-      // 그림의 닫힌 통풍구 자리(발에서 20~36px 위, 가로 가운데)에 겹친다
-      vent = new THREE.Mesh(v.geometry, vm); vent.position.set(0, 20, 2); group.add(vent);
+    for (const g of s.mags) put(`m${g.id}`, this.magGeo, g.x, g.y, g.seen, 0xf9e2af, true);
+    for (const it of s.items) put(`i${it.id}`, this.cupGeo, it.x, it.y, it.seen, 0xfab387, false);
+    for (const [k, p] of this.props) if (!seen.has(k)) { p.fade -= dt * 5; if (p.fade <= 0) { this.dyn.remove(p.m, p.ring); (p.ring.material as THREE.Material).dispose(); this.props.delete(k); } else p.m.scale.setScalar(p.fade); }
+    let ring = false; const keep = new Set<string>();
+    for (const a of s.sirens) {
+      const key = `${a.x},${a.y}`; keep.add(key); let v = this.sirens.get(key);
+      if (!v) { const mat = new THREE.MeshBasicMaterial(), m = new THREE.Mesh(this.sirenGeo, this.propMat), lamp = new THREE.Mesh(this.lampGeo, mat); m.position.set(a.x, -a.y, 0); lamp.position.set(a.x, -a.y + 1, 0); v = { m, lamp, mat }; this.sirens.set(key, v); this.dyn.add(m, lamp); }
+      const on = a.alive && a.t >= 0, blink = on && (this.calm || Math.floor(now / 240) % 2 === 0); // 1초에 두 번 남짓 (더 빠르면 눈이 아프다)
+      v.mat.color.setRGB(1, 0.12, 0.2).multiplyScalar(!a.alive ? 0.04 : on ? (blink ? 9 : 1.2) : 0.9);
+      if (on) { ring = true; this.fx.siren(a.x, -a.y); this.alarmLight.position.set(a.x + Math.cos(now / 160) * 40, -a.y, 50); this.alarmLight.intensity = this.calm ? 200 + 60 * Math.sin(now / 500) : blink ? 520 : 120; }
     }
-    this.dyn.add(group);
-    const d = ENEMY[e.kind];
-    return { group, body, gun, laser, shadow, kind: e.kind, lastX: e.x, fade: 0, extra: 1, noGun: !!(d.boss || d.flying), flying: !!d.flying, vent, ventGlow: 0.12 };
+    void keep; if (!ring) this.alarmLight.intensity *= Math.pow(0.01, dt);
+  }
+
+  private moveCamera(px: number, py: number, aim: number, dt: number, keyPower: number) {
+    const r = this.room!, W = r.w * TILE, H = r.h * TILE, half = this.engine.viewW / 2;
+    const lookX = W <= half * 2 ? W / 2 : Math.max(half, Math.min(W - half, px + Math.cos(aim) * 70)), lookY = -H / 2;
+    if (this.shot) { this.drawShot(this.shot, dt, keyPower); return; }
+    this.zoom = 1;
+    if (!this.camInit) { this.camPos.set(lookX, lookY, 0); this.camInit = true; }
+    this.camPos.lerp(this.tmp2.set(lookX, lookY, 0), Math.min(1, dt * 5)); this.camLook.copy(this.camPos);
+    this.shake *= Math.pow(0.001, dt); this.kick.multiplyScalar(Math.pow(0.0004, dt));
+    // 흔들림은 점 단위로 끊는다
+    const sh = this.shake * this.shakeScale, sx = snap((Math.random() - 0.5) * sh + this.kick.x * this.shakeScale), sy = snap((Math.random() - 0.5) * sh + this.kick.y * this.shakeScale);
+    this.off.set(sx, sy); const cx = this.camPos.x + sx, cy = this.camPos.y + sy, vh = ROWS * PX;
+    // 슬로모션: 주인공 쪽으로 화면을 당긴다 (점이 커질 뿐 뭉개지지 않는다)
+    this.engine.look({ cx, cy, eyeX: this.camPos.x, eyeY: lookY + 46, zoom: 1 + 0.16 * this.slow, focusX: Math.max(0.12, Math.min(0.88, (px - cx) / (half * 2) + 0.5)), focusY: Math.max(0.2, Math.min(0.92, (cy + py - 34) / vh + 0.5)) });
+    // 캐릭터를 비추는 큰 빛은 카메라를 따라다닌다 (그림자가 떨리지 않게 점 단위로)
+    const kx = snap(this.camPos.x);
+    this.key.intensity = keyPower * 0.42 * (0.35 + 0.65 * this.lit); // 캐릭터에게는 재질이 더 세게 받는다 (materials.ts)
+    this.key.target.position.set(kx, -H * 0.72, -20); this.key.position.set(kx - 260, -H * 0.72 + 520, 470); this.key.target.updateMatrixWorld();
+  }
+
+  /** 연출 카메라: 배율은 화면을 당기는 것이라 점이 커질 뿐 뭉개지지 않는다. 방 밖은 보이지 않게 묶는다 */
+  private drawShot(q: { x: number; y?: number; zoom: number; cut?: boolean }, dt: number, keyPower: number) {
+    const r = this.room!, W = r.w * TILE, H = r.h * TILE, half = this.engine.viewW / 2, k = q.cut || !this.camInit ? 1 : Math.min(1, dt * 3.2);
+    this.zoom += (q.zoom - this.zoom) * k; const see = half / this.zoom, seeH = H / 2 / this.zoom;
+    const x = W <= see * 2 ? W / 2 : Math.max(see, Math.min(W - see, q.x)), y = Math.max(seeH, Math.min(H - seeH, q.y ?? H / 2));
+    if (q.cut || !this.camInit) { this.camPos.set(x, -y, 0); this.camInit = true; } else this.camPos.lerp(this.tmp2.set(x, -y, 0), k);
+    this.off.set(0, 0); this.shake *= Math.pow(0.001, dt); const s = this.shake * this.shakeScale, cx = this.camPos.x + snap((Math.random() - 0.5) * s), cy = this.camPos.y + snap((Math.random() - 0.5) * s);
+    const vx = Math.max(half, Math.min(Math.max(half, W - half), cx)), wx = W <= half * 2 ? W / 2 : vx;
+    // 그리는 창은 방 전체 높이 그대로 두고, 늘릴 때 (cx, cy) 를 가운데로 당긴다
+    const f = (c: number, z: number) => (z <= 1.0001 ? 0.5 : (c * z - 0.5) / (z - 1));
+    this.camLook.copy(this.camPos);
+    this.engine.look({ cx: wx, cy: -H / 2, eyeX: wx, eyeY: -H / 2 + 46, zoom: this.zoom, focusX: f((cx - wx) / (half * 2) + 0.5, this.zoom), focusY: f((-H / 2 - cy) / H + 0.5, this.zoom) });
+    const kx = snap(wx); this.key.intensity = keyPower * 0.42 * (0.35 + 0.65 * this.lit);
+    this.key.target.position.set(kx, -H * 0.72, -20); this.key.position.set(kx - 260, -H * 0.72 + 520, 470); this.key.target.updateMatrixWorld();
   }
 
   /** 조준선이 벽에 닿는 길이 (지형은 모두에게 보이는 정보) */
-  private rayLen(x: number, y: number, ang: number) {
-    const r = this.room!, t = this.tiles!;
-    for (let d = 0; d < RAY_MAX; d += 6) {
-      const tx = Math.floor((x + Math.cos(ang) * d) / TILE), ty = Math.floor((y + Math.sin(ang) * d) / TILE);
-      if (tx < 0 || ty < 0 || tx >= r.w || ty >= r.h) return d;
-      const v = t[ty * r.w + tx]; if (v === 1 || v === 2) return d;
-    }
-    return RAY_MAX;
+  private rayLen(x: number, y: number, ang: number, max = RAY_MAX) {
+    const r = this.room!, cx = Math.cos(ang), cy = Math.sin(ang);
+    for (let d = 0; d < max; d += 5) { const tx = Math.floor((x + cx * d) / TILE), ty = Math.floor((y + cy * d) / TILE); if (tx < 0 || ty < 0 || tx >= r.w || ty >= r.h) return d; const v = this.tiles[ty * r.w + tx]; if (v === 1 || v === 2) return d; }
+    return max;
   }
+}
 
-  private shadowGeo = new THREE.CircleGeometry(14, 16);
-  private shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4, depthWrite: false });
-  private sparkGeo = new THREE.BoxGeometry(2, 2, 2);
-  private sparkMats = new Map<number, THREE.MeshBasicMaterial>();
-  private spark(x: number, y: number, color: number, n: number) {
-    if (this.sparks.length > 120) return;
-    let mat = this.sparkMats.get(color);
-    if (!mat) { mat = new THREE.MeshBasicMaterial({ color }); this.sparkMats.set(color, mat); }
-    for (let i = 0; i < n; i++) {
-      const m = new THREE.Mesh(this.sparkGeo, mat);
-      m.position.set(x, -y, 6);
-      this.dyn.add(m);
-      this.sparks.push({ m, v: new THREE.Vector3((Math.random() - 0.5) * 300, Math.random() * 250, (Math.random() - 0.5) * 120), life: 0.25 + Math.random() * 0.2 });
-    }
-  }
+/** 이 탄이 한 틱 동안 날아갈 길이 그 자리를 지나는가 */
+function passes(q: SnapMsg['bullets'][number], x: number, y: number) {
+  const dx = q.vx * TICK, dy = q.vy * TICK, k = Math.max(0, Math.min(1, ((x - q.x) * dx + (y - q.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(q.x + dx * k - x, q.y + dy * k - y) < 12;
+}
+/** 가운데가 밝고 둥글게 옅어지는 점 */
+function softDot() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d')!, g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, '#fff'); g.addColorStop(0.35, 'rgba(255,255,255,0.45)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(cv);
 }
