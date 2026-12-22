@@ -109,7 +109,7 @@ const title = new Title({
 });
 document.body.append(title.root);
 function toTitle(reset = true) {
-  if (reset) { run = null; prac = null; verdict = null; hold = null; scene.shot = null; backdrop.open('23:46'); go('title'); }
+  if (reset) { roomClock.hide(); run = null; prac = null; verdict = null; hold = null; scene.shot = null; backdrop.open('23:46'); go('title'); }
   title.open({ saved: saved(), pending: !!pendingRun(), news: hasNews(), story: settings.story, replay: !!get(K.story) && PROLOGUE.length > 0 });
 }
 
@@ -160,7 +160,7 @@ function enter() {
   const s = run!, r = s.room; scene.shot = null; scene.setRoom(r); scene.cityClock(hhmm(s.snap.record)); rig.reset(); world.reset(); guide.reset(); culprit.reset();
   clearFrame(); attempt = 0; go('play'); director.enter(r.room, 0);
   if (FAST) return;
-  const kind = r.boss ? 'boss' : r.intro ? 'act' : 'room', id = kind === 'boss' ? r.boss! : `act${r.act}`, seen = kind === 'room' || !cardsSeen.add(id);
+  const kind = r.boss && s.snap.boss ? 'boss' : r.intro ? 'act' : 'room', id = kind === 'boss' ? r.boss! : `act${r.act}`, seen = kind === 'room' || !cardsSeen.add(id);
   const c = kind === 'boss' ? BOSS_CARD[r.boss!] : kind === 'act' ? ACT_CARD[r.act as 1 | 2 | 3] : {
     over: `벽시계 ${wallClock(s.snap, r.room, marks).text}`, title: r.name, sub: ROOM_INFO[r.room]?.goal ?? ''
   };
@@ -190,13 +190,13 @@ const stage = new Stage(scene, {
   line: l => { view.line(l); if (l) say(l.text); }, shot: (s, i, n) => view.shot(s, i, n),
   end: () => { const f = sceneDone; sceneDone = null; view.close(); scene.shot = null; f?.(); },
 });
-function play(shots: Shot[], done: () => void) { title.close(); if (!shots.length) { done(); return; } sceneDone = done; go('scene'); view.open(); stage.play(shots); }
+function play(shots: Shot[], done: () => void) { title.close(); if (!shots.length) { done(); return; } sceneDone = done; roomClock.hide(); go('scene'); view.open(); stage.play(shots); }
 view.skip.addEventListener('click', () => { beep.play('back'); stage.skip(); });
 const nextLine = () => { if (view.finish()) { beep.play('tick'); stage.next(); } };
 
 // ---------- 결과 ----------
 /** 보고서 뒤의 옥상: 전광판에 되돌린 시각을 띄운다 */
-const roof = () => backdrop.open(hhmm(verdict!.sum.record));
+const roof = () => { roomClock.hide(); backdrop.open(hhmm(verdict!.sum.record)); };
 const extra = () => ({ best: verdict!.before, cookie: !!get(K.cookie) && COOKIES.length > 0, why: verdict!.why, newBest: verdict!.newBest });
 function showVerdict() { if (result.isOpen && verdict) result.update(verdict.sum, verdict.report(), verdict.verify, extra()); }
 /** 처음 완주했을 때 한 번은 쿠키를 보고 나간다 */
