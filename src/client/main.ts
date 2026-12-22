@@ -6,7 +6,7 @@ import { TICK, type Action } from '../shared/game.ts';
 import { APP_VERSION } from '../shared/releases.ts';
 import { Runner, type TickInput } from '../shared/runner.ts';
 import { Recorder } from '../shared/replay.ts';
-import { sfx } from './sound.ts';
+import { audio } from './audio/index.ts';
 import { initNews } from './news.ts';
 import { Scene3D } from './scene.ts';
 import { GunRig } from './rig.ts';
@@ -150,7 +150,7 @@ cv.addEventListener('mousedown', e => {
   if (paused) { paused = false; return; }
   if (e.button === 2) { once.melee = true; return; }
   once.fire = true;
-  rig.trigger(); sfx('trigger');
+  rig.trigger(); audio.unlock(); audio.trigger();
   // 누르는 순간 조준점이 반응한다
   crossEl.classList.add('fire'); setTimeout(() => crossEl.classList.remove('fire'), 90);
 });
@@ -214,7 +214,7 @@ function tickOnce() {
   };
   once.fire = once.melee = once.jump = once.interact = false; once.act = null;
   r.tick(inp); recorder!.add(inp);
-  for (const e of s.events) { frameEvents.push(e); sfx(e); }
+  frameEvents.push(...s.events);
   frameFlashes.push(...s.flashes); frameImpacts.push(...s.impacts);
   // 방이 바뀌면 이전 방 위치에서 이어 그리지 않는다
   const newRoom = !room || room.room !== s.room;
@@ -243,6 +243,7 @@ function frame(now: number) {
     if (import.meta.env.DEV) Object.assign(window, { __runner: runner, __recorder: recorder, __token: token, __view: view, __scene: scene }); // 개발 모드에서만 (시험용)
     scene.draw(prev, view, paused ? 1 : acc / TICK, aim, paused ? 0 : dt, now);
     hudUpdate(view);
+    audio.frame({ mode: paused ? 'pause' : 'play', room, s: view, prev, events: frameEvents, dt: raw });
     rig.update(view, aim, dt, now, frameEvents);
     guide.update(view, frameEvents);
     crossEl.classList.toggle('dim', view.gun.busy > 0.15);
