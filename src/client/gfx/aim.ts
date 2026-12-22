@@ -35,7 +35,7 @@ export class Aim {
     if (this.fan) {
       const p = this.fan.geometry.attributes.position as THREE.BufferAttribute; p.setXYZ(0, from.x, from.y, 1);
       for (let i = 0; i <= RAYS; i++) { const a = ang + (i / RAYS - 0.5) * d.spread, l = Math.min(ray(a), reach); p.setXYZ(i + 1, from.x + Math.cos(a) * l, from.y - Math.sin(a) * l, 1); }
-      p.needsUpdate = true; this.fan.material.color.setRGB(blink ? 1.6 : 1.1, blink ? 1.2 : 0.1, blink ? 1.2 : 0.2); this.fan.material.opacity = (0.08 + 0.2 * wind) * k;
+      p.needsUpdate = true; this.fan.material.color.setRGB(blink ? 1.6 : 1.1, blink ? 1.2 : 0.1, blink ? 1.2 : 0.2); this.fan.material.opacity = (0.03 + 0.09 * wind) * k;
       put(this.lines[0], ang - d.spread / 2, P, 0.35 + 0.5 * wind); put(this.lines[1], ang + d.spread / 2, P, 0.35 + 0.5 * wind);
     } else if (this.sniper) {
       const o = (1 - Math.min(1, wind / 0.85)) * 0.09; put(this.lines[0], ang - o, P * (wind > 0.85 ? 2 : 1), 0.3 + 0.65 * wind); put(this.lines[1], ang + o, P, o > 0 ? 0.3 + 0.65 * wind : 0);
