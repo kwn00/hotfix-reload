@@ -4,7 +4,7 @@ import { newer } from './news.ts';
 import { Culprit, newLines, quiet } from './ui/feed.ts';
 import { outcome } from './ui/net.ts';
 import { crisp, dotOf, scaleOf } from './ui/px.ts';
-import { actTimes } from './ui/result.ts';
+import { actTimes } from '../shared/board.ts';
 import { claimRun, get, K, ownsRun, PENDING_LIMIT, readLast, readPending, set } from './ui/store.ts';
 import { lastReport, pendingRun, resend, sending, Verdict } from './ui/verdict.ts';
 import { Session } from './session.ts';

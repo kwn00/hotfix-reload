@@ -1,6 +1,6 @@
 // 판 진행기: 틱마다 입력 하나를 받아 시뮬레이션을 한 틱 돌린다.
 // 브라우저(실제 플레이)와 서버(기록 검증)가 같은 코드를 써서, 같은 시드 + 같은 입력이면 같은 결과가 나온다.
-import { newGame, step, State, Input, IDLE, TICK, Action } from './game.ts';
+import { newGame, recordTime, step, State, Input, IDLE, TICK, Action } from './game.ts';
 import { dcos } from './dmath.ts';
 
 /** 한 틱의 입력 (화면이 기록하고, 서버가 다시 돌린다) */
@@ -30,6 +30,8 @@ export class Runner {
   private pending = { fire: false, fireAim: 0, melee: false, jump: false, interact: false, acts: [] as Action[] };
   static readonly MAX_ACTS = 4;
   ticks = 0;
+  /** 방을 나갈 때마다의 기록 시간(ms, 방 번호 순서): 나가기 바로 앞 틱의 기록. 마지막 방은 이긴 틱의 기록. 보고서와 순위가 같은 값을 쓴다 */
+  splits: number[] = [];
 
   constructor(seed: number) { this.state = newGame(seed); }
 
@@ -48,7 +50,10 @@ export class Runner {
       fire: busy ? false : p.fire, melee: busy ? false : p.melee, act: busy ? null : (p.acts[0] ?? null) };
     p.jump = false; p.interact = false;
     if (!busy) { p.fire = false; p.melee = false; p.acts.shift(); }
+    const room = s.room, record = recordTime(s);
     step(s, inp, TICK);
     this.ticks++;
+    if (s.room !== room) this.splits[room] = record;
+    if (s.won) this.splits[s.room] = recordTime(s);
   }
 }

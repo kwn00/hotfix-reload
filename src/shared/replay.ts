@@ -3,7 +3,11 @@
 import { ACTION_LIST, score, recordTime, type Action } from './game.ts';
 import { Runner, canonInput, NO_INPUT, type TickInput } from './runner.ts';
 
-/** 입력이 결과에 주는 영향이 바뀌면 올린다 (2: 0.5 — 스위치 · 잠긴 문 · 경보기 · 방 15개, 3: 맞은 적이 쫓아온다) */
+/**
+ * 규칙 번호. 같은 시드 + 같은 입력의 결과가 달라지는 변경(방 타일 · 적 · 보스 · 총 · 물리 · 기록 셈)이면 올린다. 올리면 순위표도 새로 시작한다.
+ * 하던 판 · 올리지 못한 기록은 앱 버전이 아니라 이 번호로 받아들인다. 잊지 않게 rules.test.ts 가 지문으로 지킨다
+ * (2: 0.5 — 스위치 · 잠긴 문 · 경보기 · 방 15개, 3: 맞은 적이 쫓아온다)
+ */
 export const REPLAY_VERSION = 3;
 /** 한 판의 최대 길이 (2시간). 이보다 긴 기록은 받지 않는다 */
 export const MAX_TICKS = 30 * 60 * 120;
@@ -77,8 +81,8 @@ export function checkLog(x: unknown): string | null {
   return null;
 }
 
-/** record: 기록 시간 (걸린 시간 + 재시도 × 10초, 밀리초. 순위 기준) */
-export interface RunResult { won: boolean; room: number; kills: number; deaths: number; time: number; score: number; ticks: number; record: number }
+/** record: 기록 시간 (걸린 시간 + 재시도 × 10초, 밀리초. 순위 기준) · splits: 방을 나갈 때마다의 기록 시간 */
+export interface RunResult { won: boolean; room: number; kills: number; deaths: number; time: number; score: number; ticks: number; record: number; splits: number[] }
 
 /**
  * 서버 쪽: 시드와 기록으로 처음부터 다시 돌린다 (checkLog 를 통과한 기록만).
@@ -86,6 +90,7 @@ export interface RunResult { won: boolean; room: number; kills: number; deaths: 
  */
 export class ReplayCursor {
   private r: Runner;
+  private rec = new Recorder();
   private k = 0;
   private cur: TickInput = { ...NO_INPUT };
   private wait: number;
@@ -104,7 +109,7 @@ export class ReplayCursor {
         inp = unpack(log.e[this.k]); this.k++;
         this.wait = this.k < log.e.length ? log.e[this.k][0] - 1 : Infinity;
       } else { inp = this.cur; this.wait--; }
-      this.r.tick(inp);
+      this.r.tick(inp); this.rec.add(inp);
       this.cur = carry(inp);
       this.t++;
     }
@@ -112,8 +117,10 @@ export class ReplayCursor {
   }
   result(): RunResult {
     const s = this.r.state;
-    return { won: s.won, room: s.room, kills: s.kills, deaths: s.deaths, time: Math.floor(s.time), score: score(s), ticks: this.r.ticks, record: recordTime(s) };
+    return { won: s.won, room: s.room, kills: s.kills, deaths: s.deaths, time: Math.floor(s.time), score: score(s), ticks: this.r.ticks, record: recordTime(s), splits: [...this.r.splits] };
   }
+  /** 실제로 돌린 입력만 새로 적은 기록. 이것을 저장한다: 이긴 뒤에 붙은 입력 · 시간 0 짜리 채우기 · 모르는 이름이 남지 않는다 */
+  clean(): ReplayLog { return this.rec.log(); }
 }
 
 /** 기록을 틱마다의 입력으로 되풀어 준다 (화면이 하던 판을 이어서 할 때). 모두 log.ticks 개다 */

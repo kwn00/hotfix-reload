@@ -20,13 +20,13 @@ export const RESUME_LIMIT_MS = 23 * 60 * 60 * 1000;
 export class Session {
   readonly runner: Runner; readonly recorder = new Recorder();
   room: RoomMsg; snap: SnapMsg; prev: SnapMsg | null = null;
-  /** 방을 나갈 때마다의 기록 시간 (방 번호 순서) */
-  splits: number[] = [];
   constructor(readonly seed: number, readonly token: string | null, readonly startedAt = Date.now()) {
     this.runner = new Runner(seed); this.room = roomMsg(this.runner.state); this.snap = snapshot(this.runner.state);
   }
 
   get won() { return this.runner.state.won; }
+  /** 방을 나갈 때마다의 기록 시간 (방 번호 순서) */
+  get splits(): number[] { return this.runner.splits; }
   /** 한 틱. 돌려주는 값: 방이 바뀌었는가 */
   tick(inp: TickInput): boolean {
     const s = this.runner.state, before = this.room.room;
@@ -34,8 +34,7 @@ export class Session {
     const changed = s.room !== before;
     const next = snapshot(s);
     // 되살아난 틱에는 앞 모습이 없다: 쓰러진 자리에서 시작 자리까지 미끄러지듯 그리지 않는다
-    if (changed) { this.splits[before] = this.snap.record; this.room = roomMsg(s); this.prev = null; } else this.prev = this.snap.dead && !next.dead ? null : this.snap;
-    if (s.won) this.splits[s.room] = next.record;
+    if (changed) { this.room = roomMsg(s); this.prev = null; } else this.prev = this.snap.dead && !next.dead ? null : this.snap;
     this.snap = next;
     return changed;
   }

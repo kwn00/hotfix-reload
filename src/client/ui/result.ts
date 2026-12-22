@@ -1,4 +1,5 @@
 // 결과 = 장애 보고서. 한 줄씩 타자로 찍히고, 도장이 찍히고, 댓글이 늦게 달린다. 스스로 닫히지 않는다.
+import { actTimes } from '../../shared/board.ts';
 import { fmtRecord } from '../format.ts';
 import type { Report, RunSummary, Verify } from '../story/index.ts';
 import { button } from './dialog.ts';
@@ -6,12 +7,6 @@ import { arrows, beep, el, show, text } from './dom.ts';
 import { faceOf } from './sprites.ts';
 
 export interface ResultActs { again(): void; codex(): void; home(): void; retry(): void; cookie(): void }
-/** 막의 마지막 방 번호: 막마다의 시간을 나누는 자리 */
-const ACT_END = [4, 9, 14] as const;
-/** 막마다 걸린 시간 (기록이 비어 있으면 null) */
-export function actTimes(splits: readonly (number | null | undefined)[]): (number | null)[] {
-  let from: number | null = 0; return ACT_END.map(i => { const at = splits[i] ?? null, v = at !== null && from !== null ? at - from : null; from = at; return v; });
-}
 const VERIFY: Record<Verify, string> = {
   checking: '서버가 기록을 처음부터 다시 돌려 보고 있어요', ok: '확인된 기록이에요', 'ok-unsaved': '확인된 기록이에요 (서버에 저장하지는 못했어요)', failed: '서버가 기록을 확인하지 못했어요', offline: '기록 없이 한 판이라 남지 않아요'
 };
