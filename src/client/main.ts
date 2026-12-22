@@ -210,7 +210,7 @@ const stage = new Stage(scene, {
   line: l => { view.line(l); if (l) say(l.text); }, shot: (s, i, n) => view.shot(s, i, n),
   end: () => { const f = sceneDone; sceneDone = null; view.close(); scene.shot = null; f?.(); },
 });
-function play(shots: Shot[], done: () => void) { title.close(); if (!shots.length) { done(); return; } sceneDone = done; roomClock.hide(); go('scene'); view.open(); stage.play(shots); }
+function play(shots: Shot[], done: () => void) { title.close(); if (!shots.length) { done(); return; } sceneDone = done; roomClock.hide(); chat.clear(); go('scene'); view.open(); stage.play(shots); }
 view.skip.addEventListener('click', () => { beep.play('back'); stage.skip(); });
 const nextLine = () => { if (view.finish()) { beep.play('tick'); stage.next(); } };
 
