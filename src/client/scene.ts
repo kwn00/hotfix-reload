@@ -25,12 +25,14 @@ const RAY_MAX = Math.max(...Object.values(ENEMY).map(d => d.range)) + 60;
 const DIE_TIME: Partial<Record<string, number>> = { merge: 2.2, monolith: 2.6, monday: 2.4 };
 const DIE = 0.9;
 /** 적마다의 대표색 (흩어지는 조각 · 신호) */
-export const HUE: Record<string, string> = { bug: '#ff5d7d', npe: '#b98cff', conflict: '#ff9a4d', debt: '#d8c7a0', legacy: '#ffb347', qa: '#7dffb0', drone: '#ffe066', merge: '#ff8a3d', monolith: '#4f9fc4', monday: '#ff3b52' };
+export const HUE: Record<string, string> = { bug: '#ff5d7d', npe: '#b98cff', conflict: '#ff9a4d', debt: '#d8c7a0', legacy: '#ffb347', qa: '#7dffb0', drone: '#ffe066', merge: '#ff8a3d', monolith: '#4f9fc4', monday: '#ffb98a' };
 
 interface Actor {
   m: CharModel; kind: string; f: CharFrame; id: number;
   x: number; y: number; vx: number; vy: number;
   seen: number; hp: number; laser: Aim; dying: number; dir: 1 | -1; flash: number; spawn: number;
+  /** 마지막으로 겨눈 각도 (쏘는 순간에는 조준이 이미 풀려 있다) */
+  aim: number;
 }
 
 export class Scene3D {
@@ -51,7 +53,7 @@ export class Scene3D {
   private flashes: THREE.PointLight[] = [];
   private alarmLight = new THREE.PointLight(0xff3050, 0, 420, 1.2);
   private camPos = new THREE.Vector3(); private camLook = new THREE.Vector3(); private camInit = false;
-  private slow = 0; private shake = 0; private kick = new THREE.Vector2(); private hurt = 0; private lit = 1; private time = 0;
+  private slow = 0; private shake = 0; private kick = new THREE.Vector2(); private hurt = 0; private lit = 1; private time = 0; private roomT = 0;
   /** 화면 흔들림 세기 (설정, 0~1) */
   shakeScale = 1;
   /**
@@ -85,7 +87,7 @@ export class Scene3D {
   }
 
   setQuality(q: Quality) {
-    this.engine.setQuality(q);
+    this.engine.setQuality(q); this.fx.density = this.engine.tier.dust;
     const s = this.engine.tier.shadow; this.key.castShadow = s > 0;
     if (s) { this.key.shadow.mapSize.set(s, s); this.key.shadow.map?.dispose(); this.key.shadow.map = null; }
   }
@@ -104,8 +106,8 @@ export class Scene3D {
     (this.scene.fog as THREE.Fog).color.set(m.fog); (this.scene.background as THREE.Color).set(m.fog).multiplyScalar(0.35);
     this.key.color.set(m.key);
     const g = this.engine.u; g.uExposure.value = m.exposure; g.uLift.value.set(...m.lift); g.uGain.value.set(...m.gain); g.uSat.value = m.sat;
-    this.fx.setRoom(m, r.w * TILE, r.h * TILE, b.floorY);
-    this.camInit = false; this.last.init = false; monday.value = 1;
+    this.fx.setRoom(m, r.w * TILE, r.h * TILE, b.floorY, { tiles: this.tiles, w: r.w, theme: r.theme, lamps: r.decor.filter(q => q.kind === 'lamp').map(q => q.x) });
+    this.camInit = false; this.last.init = false; monday.value = 1; this.roomT = 0;
   }
   /** 옥상 전광판의 진짜 시각 (다섯 글자까지) */
   cityClock(text: string) { cityClock(text); }
@@ -121,7 +123,7 @@ export class Scene3D {
     if (!this.room || !this.built) return;
     const b = this.built, mood = b.dress.mood, lerp = (a: number, c: number) => a + (c - a) * t, pp = prev ?? s;
     const gdt = dt * (s.slowmo ? SLOWMO.world : 1), pdt = dt * (s.slowmo ? SLOWMO.player : 1);
-    this.time += gdt; G.uTime.value = this.time;
+    this.time += gdt; this.roomT += gdt; G.uTime.value = this.time;
     const px = lerp(pp.p.x, s.p.x), py = lerp(pp.p.y, s.p.y), ev = s.events as readonly string[];
 
     // 불
@@ -144,6 +146,7 @@ export class Scene3D {
     const pu = P.mat.u; pu.uDissolve.value = s.dead ? Math.max(0, Math.min(1, (this.deadT - 0.75) / 0.5)) : this.gather * 0.9; pu.uFlash.value.set(1, 0.35, 0.4, s.p.hurt && !s.dead && Math.floor(now / 90) % 2 ? 0.5 : 0);
     b.baker.probe(px, -py + 34, 0, this.lit, pu.uCube.value); pu.uRim.value.set(mood.rim).multiplyScalar(mood.rimPower * (0.4 + 0.6 * this.lit));
     if (s.p.ground && !L.ground) this.fx.dust(px, -py, 8);
+    if (s.p.ground && !s.dead && Math.abs(L.vx) > 60) { this.stride += Math.abs(L.vx) * pdt; if (this.stride > 48) { this.stride = 0; this.fx.step(px, -py, L.vx > 0 ? 1 : -1); } }
     L.ground = s.p.ground;
 
     this.drawFoes(prev, s, lerp, gdt, dt, now, ev);
@@ -160,32 +163,32 @@ export class Scene3D {
     // 총구 화염 · 맞은 자리
     for (const q of s.flashes) {
       const l = this.flashes.find(x => x.intensity < 6) ?? this.flashes[0]; l.color.setHex(q.enemy ? 0xff7a4a : 0xffcf80); l.intensity = q.enemy ? 420 : 900;
-      if (q.enemy) { const a = this.nearest(q.x, q.y); const at = (a ? a.m.muzzle(this.tmp) : this.tmp.set(q.x, -q.y, 0)).setZ(0); if (a) a.f.fired = true; l.position.copy(at).setZ(at.z + 22); this.fx.muzzle(at.x, at.y, at.z, a?.f.aim ?? 0, true); }
+      if (q.enemy) { const a = this.nearest(q.x, q.y); const at = (a ? a.m.muzzle(this.tmp) : this.tmp.set(q.x, -q.y, 0)).setZ(0); if (a) a.f.fired = true; l.position.copy(at).setZ(at.z + 22); this.fx.muzzle(at.x, at.y, at.z, a ? a.f.aim ?? a.aim : 0, true); }
       else { const at = P.muzzle(this.tmp).setZ(0); l.position.copy(at).setZ(at.z + 22); this.fx.muzzle(at.x, at.y, at.z, aim, false); this.fx.casing(at.x - Math.cos(aim) * 7, at.y + Math.sin(aim) * 7 + 2, 2, f.face); this.kick.set(-Math.cos(aim) * 5, Math.sin(aim) * 5); this.shake = Math.max(this.shake, 2.4); }
     }
     for (const i of s.impacts) {
       const near = this.nearest(i.x, i.y), a = Math.atan2(py - 36 - i.y, px - i.x);
       const kind = ev.includes('ricochet') && near ? 'armor' : near && Math.abs(near.x - i.x) < 40 ? 'body' : this.glassNear(i.x, i.y) ? 'glass' : 'wall';
-      this.fx.impact(i.x, -i.y, 2, Math.cos(a), -Math.sin(a), kind);
+      this.fx.impact(i.x, -i.y, 2, Math.cos(a), -Math.sin(a), kind, near ? HUE[near.kind] : undefined);
     }
-    if (f.hurt) { this.shake = 11; this.hurt = 1; }
+    if (f.hurt) { this.fx.impact(px, -py + 34, 2, -this.deadDir, 0, 'body', '#89b4fa'); this.shake = 11; this.hurt = 1; }
     if (ev.includes('boss-down')) this.shake = 18;
-    for (const l of this.flashes) l.intensity *= Math.pow(0.0006, dt);
+    for (const l of this.flashes) l.intensity *= Math.pow(1e-12, gdt);
     this.hurt = Math.max(s.p.hp <= 1 && !s.dead ? 0.16 + 0.05 * Math.sin(now / 320) : 0, this.hurt - dt * 1.8);
 
     // 월요일 아침이 데려온 아침놀은 돌려보내면 꺼진다
     monday.value = damp(monday.value, s.boss ? 1 : 0, 1.2, dt);
-    this.fx.update(gdt, this.time, this.lit, this.camLook);
+    this.fx.slow = this.slow; this.fx.update(gdt, this.time, this.lit, this.camLook);
     this.slow += ((s.slowmo ? 1 : 0) - this.slow) * Math.min(1, dt * 7);
     this.moveCamera(px, py, aim, dt, mood.keyPower);
     const g = this.engine.u; g.uSlow.value = this.slow; g.uHurt.value = this.hurt;
     this.engine.bloom = 0.5 + 0.3 * this.slow;
     this.engine.render(mood.reflect > 0 ? { y: b.floorY, k: mood.reflect, hide: b.hide } : null);
   }
-  private deadT = 0; private gather = 0; private deadDir: 1 | -1 = -1;
+  private stride = 0; private deadT = 0; private gather = 0; private deadDir: 1 | -1 = -1;
 
   private nearest(x: number, y: number): Actor | null {
-    let best: Actor | null = null, bd = 90; for (const a of this.actors.values()) { if (a.dying > 0) continue; const d = Math.hypot(a.x - x, a.y - ENEMY[a.kind as never as keyof typeof ENEMY].h * 0.6 - y); if (d < bd) { bd = d; best = a; } } return best;
+    let best: Actor | null = null, bd = 90; for (const a of this.actors.values()) { if (a.dying > 0.12) continue; const d = Math.hypot(a.x - x, a.y - ENEMY[a.kind as never as keyof typeof ENEMY].h * 0.6 - y); if (d < bd) { bd = d; best = a; } } return best;
   }
   private glassNear(x: number, y: number) { const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE); return this.broken.has(ty * (this.room?.w ?? 0) + tx) || this.tiles[ty * (this.room?.w ?? 0) + tx] === 4; }
 
@@ -193,12 +196,13 @@ export class Scene3D {
     const b = this.built!, mood = b.dress.mood, seen = new Set<number>(), before = new Map((prev?.enemies ?? []).map(e => [e.id, e]));
     for (const e of s.enemies) {
       seen.add(e.id);
-      let a = this.actors.get(e.id); if (!a) { a = this.spawn(e); this.actors.set(e.id, a); }
+      let a = this.actors.get(e.id); if (!a) { a = this.spawn(e); this.actors.set(e.id, a); if (this.roomT > 0.4) this.fx.warp(e.x, -e.y, ENEMY[e.kind].h, HUE[e.kind], false); } // 나중에 나온 적: 빛기둥에서 나온다
       const p0 = before.get(e.id) ?? e, far = Math.hypot(p0.x - e.x, p0.y - e.y) > 60, x = far ? e.x : lerp(p0.x, e.x), y = far ? e.y : lerp(p0.y, e.y), f = a.f, d = ENEMY[e.kind];
       if (dt > 0 && !far) { const k = Math.max(gdt, 1e-3); a.vx = damp(a.vx, (x - a.x) / k, 16, dt); a.vy = damp(a.vy, -(y - a.y) / k, 16, dt); }
       a.x = x; a.y = y;
-      f.face = e.dir; f.vx = a.vx; f.vy = a.vy; f.aim = e.aim; f.alert = e.aim !== null ? 2 : e.alert ? 1 : 0; f.hurt = e.hp < a.hp; f.hp = e.hp; f.vuln = e.vuln; f.phase = e.phase; f.grab = e.grabbed; f.summon = !!d.boss && ev.includes('summon');
-      if (f.hurt) a.flash = 1; a.hp = e.hp;
+      f.face = e.dir; f.vx = a.vx; f.vy = a.vy; f.aim = e.aim; f.alert = e.aim !== null ? 2 : e.alert ? 1 : 0; f.hurt = e.hp < a.hp; f.hp = e.hp; f.vuln = e.vuln; f.grab = e.grabbed; f.summon = !!d.boss && ev.includes('summon');
+      if (e.kind === 'monday' && f.phase !== e.phase && (e.phase === 'warp' || e.phase === 'appear')) this.fx.warp(x, -y, d.h, '#ffb98a'); f.phase = e.phase;
+      if (f.hurt) a.flash = 1; a.hp = e.hp; if (e.aim !== null) a.aim = e.aim;
       a.m.root.position.set(snap(x), snap(-y), 0);
       a.m.update(f, gdt, this.time); f.fired = false;
       a.seen = damp(a.seen, e.seen ? 1 : 0, 12, dt); a.spawn = Math.min(1, a.spawn + dt * 3); a.flash = Math.max(0, a.flash - dt * 7);
@@ -222,7 +226,7 @@ export class Scene3D {
     const m = makeFoe(e.kind); m.mat.u.uEdge.value.set(HUE[e.kind] ?? '#89dceb');
     const laser = new Aim(ENEMY[e.kind]);
     this.dyn.add(m.root, laser.group);
-    return { m, kind: e.kind, id: e.id, f: { ...IDLE_FRAME, face: e.dir }, x: e.x, y: e.y, vx: 0, vy: 0, seen: e.seen ? 1 : 0, hp: e.hp, laser, dying: 0, dir: 1, flash: 0, spawn: 0 };
+    return { m, kind: e.kind, id: e.id, f: { ...IDLE_FRAME, face: e.dir }, x: e.x, y: e.y, vx: 0, vy: 0, seen: e.seen ? 1 : 0, hp: e.hp, laser, dying: 0, dir: 1, flash: 0, spawn: 0, aim: e.dir > 0 ? 0 : Math.PI };
   }
   private drop(a: Actor) { this.dyn.remove(a.m.root, a.laser.group); a.laser.dispose(); a.m.dispose(); }
 
@@ -254,7 +258,7 @@ export class Scene3D {
       if (!v) { const mat = new THREE.MeshBasicMaterial(), m = new THREE.Mesh(this.sirenGeo, this.propMat), lamp = new THREE.Mesh(new THREE.SphereGeometry(5.4, 14, 10), mat); m.position.set(a.x, -a.y, 0); lamp.position.set(a.x, -a.y + 1, 0); v = { m, lamp, mat }; this.sirens.set(key, v); this.dyn.add(m, lamp); }
       const on = a.alive && a.t >= 0, blink = on && Math.floor(now / 140) % 2 === 0;
       v.mat.color.setRGB(1, 0.12, 0.2).multiplyScalar(!a.alive ? 0.04 : on ? (blink ? 9 : 1.2) : 0.9);
-      if (on) { ring = true; this.alarmLight.position.set(a.x + Math.cos(now / 160) * 40, -a.y, 50); this.alarmLight.intensity = blink ? 520 : 120; }
+      if (on) { ring = true; this.fx.siren(a.x, -a.y); this.alarmLight.position.set(a.x + Math.cos(now / 160) * 40, -a.y, 50); this.alarmLight.intensity = blink ? 520 : 120; }
     }
     void keep; if (!ring) this.alarmLight.intensity *= Math.pow(0.01, dt);
   }
