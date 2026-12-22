@@ -25,7 +25,10 @@ export interface BoardRow {
   day: string;
   me?: true;
 }
-/** 내 자리. hidden 이 'all' 이면 순위에서 빠져 place 가 null 이다 */
+/**
+ * 내 자리. name 은 남에게 보이는 것과 같다: 이름이 가려졌으면(hidden 'name') null 이고 dup 도 없다.
+ * hidden 이 'all' 이면 순위에서 빠져 place 가 null 이다
+ */
 export interface BoardMe { place: number | null; record: number; name: string | null; dup?: number; hidden: null | 'name' | 'all' }
 export interface Board {
   /** 순위에 있는 사람(브라우저) 수 */

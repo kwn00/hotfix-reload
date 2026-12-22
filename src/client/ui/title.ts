@@ -9,9 +9,9 @@ import { dither, ICON, sprite } from './sprites.ts';
 import { best, get, K, readLast } from './store.ts';
 
 export interface TitleActs {
-  start(): void; resume(): void; practice(): void; codex(): void; settings(): void; news(): void; story(): void; replay(): void; retry(): void; last(): void
+  start(): void; resume(): void; practice(): void; board(): void; codex(): void; settings(): void; news(): void; story(): void; replay(): void; retry(): void; last(): void
 }
-/** pending: 확인받지 못한 완주 기록 (sending = 지금 올리는 중). token 이 없는 판은 이어서 해도 기록이 남지 않는다 */
+/** pending: 서버에 저장되지 않은 완주 기록 (sending = 지금 올리는 중). token 이 없는 판은 이어서 해도 기록이 남지 않는다 */
 export interface TitleState { saved: { room: string; record: number; token: string | null } | null; pending: 'no' | 'waiting' | 'sending'; news: boolean; replay: boolean }
 /** 창이 낮을 때 줄이는 차례: [영문 로고 · 한글 로고]의 배율 (픽셀이 뭉개지지 않게 정수로만. 0 = 숨김) */
 const LOGO = [[3, 2], [2, 1], [2, 0], [1, 1], [1, 0]] as const;
@@ -38,7 +38,7 @@ export class Title {
     const pair = (...b: HTMLElement[]) => { const r = el('div.mrow', ...b); r.dataset.row = '1'; return r; };
     this.col.append(this.logo.root, this.tag,
       el('div.req', el('div.rq1', sprite(ICON.note), el('span', '승인 요청 1건'), el('i.badge', '1')), el('div.rq2', this.reqName, this.moreBtn), this.more, this.start), this.pend,
-      el('nav.menu', this.resume, pair(item('장전 연습', on.practice), item('사건 기록', on.codex)), pair(item('설정', on.settings), this.news), pair(this.story, this.replay)), this.status);
+      el('nav.menu', this.resume, pair(item('장전 연습', on.practice), item('복구 순위', on.board)), pair(item('사건 기록', on.codex), this.news), pair(item('설정', on.settings), this.story), pair(this.replay)), this.status);
     this.status.setAttribute('role', 'status');
     const side = el('div.tside', this.bestBox, this.last, this.lastBtn, this.server, el('p.ver', `v${APP_VERSION}`));
     this.root.append(el('div.tmain', this.col, side), el('div.tfoot', el('p', '배포 = 새 버전 내보내기 · 롤백 = 내보내기 전으로 되돌리기 · 온콜 = 고장 나면 달려가는 당번'),
@@ -85,7 +85,7 @@ export class Title {
     }
     const n = this.news.querySelector<HTMLElement>('.mn')!; text(n, o.news ? 'NEW' : ''); n.classList.toggle('new', o.news); show(this.replay, o.replay);
     show(this.pend, o.pending !== 'no'); show(this.retry, o.pending === 'waiting');
-    text(this.pendText, o.pending === 'sending' ? '기록을 확인받는 중이에요' : '확인받지 못한 완주 기록이 있어요'); this.fit();
+    text(this.pendText, o.pending === 'sending' ? '기록을 확인받는 중이에요' : '서버에 올리지 못한 완주 기록이 있어요'); this.fit();
   }
   close() { show(this.root, false); }
   get isOpen() { return !this.root.classList.contains('hidden'); }

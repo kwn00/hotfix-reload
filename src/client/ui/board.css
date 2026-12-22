@@ -1,0 +1,82 @@
+/* 복구 순위 창. 칸의 너비는 글자 크기의 정수배(em)다: 점 크기와 글자 크기가 따로 뛰는 창에서도 숫자가 칸을 넘지 않고, 오른쪽에 맞춘 글자가 반 점에 걸리지 않는다 */
+.board { --fr: var(--fb); width: 54em; height: calc(var(--p) * 380); font: var(--fr); }
+@media (max-height: 740px), (max-width: 1100px) { .board { --fr: var(--fs); width: 58em; } }
+.board .dbody { padding: calc(var(--p) * 5) calc(var(--p) * 8) calc(var(--p) * 6); gap: calc(var(--p) * 3); overflow: hidden; }
+.btop { flex: none; display: flex; justify-content: space-between; gap: calc(var(--p) * 8); font: var(--fs); color: var(--sub); white-space: nowrap; }
+.btop .sum { color: var(--hi); }
+/* 머리줄도 목록과 같은 너비의 스크롤 자리를 비워 두어야 칸이 맞는다 */
+.bcols { flex: none; overflow: hidden; scrollbar-gutter: stable; }
+.bcols .br > span { font: var(--fs); color: var(--sub); }
+.br {
+  display: grid; grid-template-columns: 3em minmax(0, 1fr) calc(var(--p) * 9) 5em repeat(3, 4em) 4em 3em; column-gap: calc(var(--p) * 5); align-items: center; width: 100%;
+  padding: calc(var(--p) * 1) calc(var(--p) * 4) calc(var(--p) * 2); font: var(--fr); color: var(--fg); white-space: nowrap;
+}
+.br > span { text-align: right; }
+.br > .nm { display: flex; align-items: baseline; text-align: left; overflow: hidden; }
+.br > .nm > :first-child { min-width: 0; overflow: hidden; }
+/* 고른 줄이 끝에 붙은 내 줄 밑으로 들어가지 않게, 스크롤할 때 위아래로 한 줄 반을 비운다 */
+.blist { position: relative; flex: 1; min-height: 0; overflow-y: scroll; scrollbar-gutter: stable; scroll-padding-block: 3.2em; background: var(--ink2); }
+.blist .br:nth-child(even) { background: #0f0f18; }
+.br .rec { justify-self: end; color: var(--hi); } /* 100분이 넘는 기록은 왼쪽 틈으로 넘친다 */
+.br .act { color: var(--sub); }
+.br .zero { color: var(--green); }
+.br.top .rk { color: var(--yellow); }
+.br :is(.anon, .dup) { color: var(--o1); }
+.br .dup { margin-left: var(--p); }
+.br.gap { display: block; text-align: center; color: var(--sub); }
+.tagme { flex: none; margin-left: calc(var(--p) * 3); padding: 0 calc(var(--p) * 3); font: var(--fs); font-style: normal; color: var(--ink); background: var(--yellow); }
+/* 내 줄은 목록의 위아래 끝에 붙어 늘 보인다 (밑의 줄이 비치지 않게 바탕은 불투명) */
+.blist .br.me {
+  position: sticky; top: 0; bottom: 0; z-index: 1; background: #2e2619;
+  box-shadow: inset calc(var(--p) * 1) 0 0 var(--yellow), 0 calc(var(--p) * -1) 0 var(--ink2), 0 var(--p) 0 var(--ink2);
+}
+.br.me :is(.rk, .rec, .nm, .anon) { color: var(--yellow); }
+/* 고른 줄: 초점이 단추에 가 있으면 어두운 초록, 줄에 있으면 메뉴와 같은 초록 */
+.blist .br.sel { background: var(--greenk); }
+.blist .br:focus { outline: none; background: var(--green); }
+.blist .br:focus > *, .blist .br:focus > .nm > span { color: var(--ink); }
+.blist .br:focus .dup { color: #1f3d28; }
+.cmp { flex: none; padding: calc(var(--p) * 1) calc(var(--p) * 4) 0; white-space: nowrap; overflow: hidden; }
+.cmp p + p { color: var(--sub); }
+.cmp .good { color: var(--green); }
+.cmp .slow { color: var(--yellow); }
+.bnote { flex: none; padding: 0 calc(var(--p) * 4); font: var(--fs); color: var(--sub); }
+.bnote.mine { color: var(--yellow); }
+.board .btns { flex: none; margin-top: 0; }
+.board .btns .left { display: flex; gap: calc(var(--p) * 6); margin-right: auto; }
+@media (max-height: 740px), (max-width: 1100px) { .board .bt { font: var(--fs); } }
+.bempty { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--p) * 5); text-align: center; background: var(--ink2); }
+.bempty .big { font: var(--fb); color: var(--hi); }
+.wake {
+  width: calc(var(--p) * 119); height: calc(var(--p) * 5); margin: var(--p); box-shadow: 0 0 0 var(--p) var(--greend); animation: blink 1.4s steps(1) infinite;
+  background: repeating-linear-gradient(90deg, var(--green) 0 calc(var(--p) * 4), var(--greend) 0 calc(var(--p) * 5));
+}
+
+/* 순위를 정하는 법 */
+.rules { width: calc(var(--p) * 340); }
+@media (max-height: 740px) { .rules .dbody { font: var(--fs); } }
+.rules .lead { color: var(--green); }
+.rules ul { list-style: none; display: flex; flex-direction: column; gap: calc(var(--p) * 3); }
+.rules li { padding-left: calc(var(--p) * 8); position: relative; }
+.rules li::before {
+  content: ''; position: absolute; left: calc(var(--p) * 1); top: 0.55em; width: calc(var(--p) * 2); height: calc(var(--p) * 2); background: var(--green);
+}
+
+/* 이름 창: 보고서와 같은 종이 한 조각 */
+.signer { width: calc(var(--p) * 290); }
+.sheet {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: calc(var(--p) * 6); padding: calc(var(--p) * 8); margin: var(--p);
+  color: #2a2333; background: #e9e4d6; --line: #b9b0a0; box-shadow: var(--frame);
+}
+.sheet .k { color: #6b5f55; }
+.sheet input {
+  width: 100%; min-width: 0; padding: calc(var(--p) * 3) calc(var(--p) * 5); border: 0; font: var(--fm); color: #2a2333; background: #fff6e0; cursor: text;
+  user-select: text; -webkit-user-select: text; box-shadow: inset 0 calc(var(--p) * -1) 0 #2a2333;
+}
+.sheet input::placeholder { color: #9a8f80; opacity: 1; }
+.sheet input::selection { color: #fff6e0; background: #2a2333; }
+.sheet input:focus-visible { outline: var(--p) solid var(--greend); outline-offset: 0; }
+.fits { display: flex; justify-content: space-between; font: var(--fs); color: var(--sub1); }
+.fits .over { color: var(--yellow); }
+.fine { display: flex; flex-direction: column; gap: calc(var(--p) * 2); margin-top: calc(var(--p) * 2); font: var(--fs); color: var(--sub); }
+.signer .btns .left { margin-right: auto; }

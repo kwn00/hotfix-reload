@@ -3,6 +3,7 @@
 @import './ui/hud.css';
 @import './ui/screens.css';
 @import './ui/dialogs.css';
+@import './ui/board.css';
 
 /* 갈무리 (OFL, ui/fonts/OFL.md). -kr 은 자주 쓰는 글자만 추린 것이고, 드문 글자가 나올 때만 전체 파일을 받는다 */
 @font-face { font-family: 'Galmuri9'; src: url('./ui/fonts/Galmuri9-kr.woff2') format('woff2'); font-display: swap; }

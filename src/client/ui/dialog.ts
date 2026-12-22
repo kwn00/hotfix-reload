@@ -2,21 +2,26 @@
 import { arrows, beep, cap, el } from './dom.ts';
 import { ICON, sprite } from './sprites.ts';
 
+/** 한글을 조립하는 중에 누른 키는 글자를 끝내는 것이지 고르거나 닫는 것이 아니다 (229 는 조립이 끝난 것으로 먼저 알려 주는 브라우저) */
+export const composing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;
+
 export class Dialog {
   readonly root = el('dialog.dlg'); readonly body = el('div.dbody');
   onClose: (() => void) | null = null;
-  constructor(title: string, o: { cls?: string; hint?: string; close?: boolean } = {}) {
+  constructor(title: string, o: { cls?: string; hint?: string; close?: boolean; /** 아래 도움말: [키, 하는 일]. 없으면 고르기 · 확인 · 닫기(hint) */ keys?: readonly (readonly [string, string])[] } = {}) {
     if (o.cls) this.root.classList.add(...o.cls.split(' '));
     const h = el('h2', title), id = `dlg-${Math.random().toString(36).slice(2, 8)}`; h.id = id; this.root.setAttribute('aria-labelledby', id);
+    this.root.tabIndex = -1; // 창 안의 빈 곳을 눌러도 초점이 창에 남는다 (밖으로 나가면 화살표가 듣지 않는다)
     const bar = el('div.dhead', el('i.dots'), h, el('i.dz'));
     if (o.close !== false) {
       const x = el('button.x', sprite(ICON.cross)); x.type = 'button'; x.setAttribute('aria-label', '닫기');
       x.addEventListener('click', () => { beep.play('back'); this.close(); }); bar.append(x);
     }
-    this.root.append(bar, this.body, el('div.dfoot', cap('↑↓'), el('span', '고르기'), cap('Enter'), el('span', '확인'), cap('Esc'), el('span', o.hint ?? '닫기')));
+    const keys = o.keys ?? [['↑↓', '고르기'], ['Enter', '확인'], ['Esc', o.hint ?? '닫기']]; this.root.append(bar, this.body, el('div.dfoot', ...keys.flatMap(([k, t]) => [cap(k), el('span', t)])));
     this.root.addEventListener('close', () => { this.root.remove(); this.onClose?.(); });
     this.root.addEventListener('keydown', e => {
-      e.stopPropagation(); if (e.repeat && (e.code === 'Enter' || e.code === 'Escape')) { e.preventDefault(); return; } // 창을 연 키를 계속 누르고 있는 것은 고른 것이 아니다
+      e.stopPropagation(); if (composing(e)) { if (e.code === 'Escape') e.preventDefault(); return; }
+      if (e.repeat && (e.code === 'Enter' || e.code === 'Escape')) { e.preventDefault(); return; } // 창을 연 키를 계속 누르고 있는 것은 고른 것이 아니다
       if (e.code === 'Escape') beep.play('back'); else arrows(this.body, e, () => beep.play('move'));
     });
     // 창 바깥(어두운 곳)을 누르면 닫는다

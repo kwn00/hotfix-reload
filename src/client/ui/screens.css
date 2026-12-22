@@ -98,7 +98,7 @@
 /* 안쪽 여백은 로고가 왼쪽으로 나오는 만큼과 테두리 그림자의 자리다 (넘치면 스크롤되는 칸이라 밖으로 나간 것은 잘린다) */
 .tcol {
   position: absolute; left: var(--edge); top: 0; bottom: 0; width: calc(var(--p) * 248); padding: calc(var(--p) * 3) calc(var(--p) * 4) calc(var(--p) * 3) calc(var(--p) * 14);
-  display: flex; flex-direction: column; justify-content: safe center; gap: calc(var(--p) * 6); overflow-y: auto;
+  display: flex; flex-direction: column; justify-content: safe center; gap: calc(var(--p) * 6); overflow: hidden auto; /* 큰 로고의 빈 가장자리 때문에 가로 막대가 생기지 않게 */
 }
 .tcol > * { flex: none; }
 /* 크기 · 왼쪽 자리는 창 높이에 맞춰 title.ts 가 정한다 */
@@ -220,6 +220,23 @@
 .vstate { font: var(--fs); color: var(--sub1); }
 .why { font: var(--fs); }
 .vbtns { display: flex; flex-direction: column; gap: calc(var(--p) * 5); margin-top: calc(var(--p) * 6); }
+/* 쿠키를 아직 보지 않았으면 퇴근하기가 한 줄을 다 쓴다 */
+.two { display: flex; gap: calc(var(--p) * 6); }
+.two .bt { flex: 1 1 0; padding-inline: calc(var(--p) * 2); }
+@media (max-width: 1100px), (max-height: 740px) { .two .bt { font: var(--fs); } }
+/* 순위 상자: 옆의 글은 두 줄까지 들어갈 자리를 늘 비워 둔다 */
+.rbox {
+  display: flex; flex-direction: column; gap: calc(var(--p) * 2); margin: var(--p); padding: calc(var(--p) * 4) calc(var(--p) * 6) calc(var(--p) * 5); font: var(--fs);
+  color: var(--sub1); background: rgba(11, 11, 18, 0.88); --line: var(--yellowd); box-shadow: var(--frame);
+}
+.rb1 { display: flex; align-items: center; gap: calc(var(--p) * 5); min-height: 3em; }
+.rb1 b { flex: none; font: var(--fl); color: var(--yellow); }
+.rb1 span span { display: block; }
+.rb2 { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--p) * 4); }
+.rb2 > span { min-width: 0; overflow: hidden; color: var(--hi); white-space: nowrap; }
+.rb2 > .anon, .rb2 .dup { color: var(--o1); }
+.rb2 .dup { margin-left: var(--p); }
+.rb2 .bt { flex: none; margin: var(--p); }
 @media (max-width: 1100px) { .paper .cols { grid-template-columns: 1fr; } .stamps { position: static; margin: calc(var(--p) * 4) 0; } .rail { width: calc(var(--p) * 120); } .bigtime { font: var(--fl); } }
 
 /* 3D 화면을 켤 수 없음 */

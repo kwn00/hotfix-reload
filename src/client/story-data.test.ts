@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseRoom, ROOMS, T_GLASS, TILE } from '../shared/level.ts';
 import { reach } from '../shared/levelcheck.ts';
-import { ACT_CARD, BOSS_CARD, COFFEE, DEATH, DEATH_AUTO, NAMETAG, PAUSE, PRO_WAIT, REPORT, RICOCHET, ROOM_INFO, SPEAKERS, TITLE } from './story/data-text.ts';
+import { ACT_CARD, BOARD, BOSS_CARD, COFFEE, DEATH, DEATH_AUTO, NAMETAG, PAUSE, PRO_WAIT, REPORT, RICOCHET, ROOM_INFO, SPEAKERS, TITLE } from './story/data-text.ts';
 import { CHAT_RAW } from './story/data-chat.ts';
 import { PROPS } from './story/data-props.ts';
 import { PANELS } from './story/data-panels.ts';
@@ -61,7 +61,8 @@ test('카드 · 이름표 · 타이틀 · 쓰러짐 문구가 문서와 같다',
   assert.deepEqual([T.name, a.line, T.badge, a.request, `[${T.more.open}]`, `[${a.start}]`, T.words, T.ammo], text('title.first'));
   assert.deepEqual([T.more.line, T.more.rest, `[${T.more.close}]`], text('title.more'));
   assert.deepEqual([T.name, z.line, T.badge, z.request, `[${z.start}]`, z.last], text('title.after')); assert.deepEqual([T.intro], text('intro'));
-  for (const t of [T.startHint, ...Object.values(PAUSE), ...Object.values(RICOCHET), T.codex, T.news, T.storyOn, T.storyOff]) assert.ok(doc.includes(`\`${t}\``), t);
+  for (const t of [T.startHint, ...Object.values(PAUSE), ...Object.values(RICOCHET), T.storyOn]) assert.ok(doc.includes(`\`${t}\``), t);
+  assert.deepEqual(T.menu.map(r => r.join(' | ')), text('title.menu'));
   assert.deepEqual(deathText(3, false), DEATH); assert.deepEqual(deathText(13, true), DEATH_AUTO); assert.deepEqual(deathText(14, false), DEATH_AUTO);
   assert.equal(ROOM_INFO.length, ROOMS.length);
 });
@@ -71,9 +72,17 @@ test('타이틀 · 멈춤 · 보고서 단추: 문서와 맞춘 글을 화면이
   const same = (t: string) => t.replace(/\$\{[^{}]*\}|\{\w+\}/g, '#'), uses = (file: string, name: string, list: readonly string[]) => {
     const src = readFileSync(new URL(file, import.meta.url), 'utf8'); if (new RegExp(`\\b${name}\\b`).test(src)) return;
     for (const t of list) assert.ok(same(src).includes(same(t)), `${file}: ${t}`); };
-  const { first, after, more, name, intro, ...rest } = TITLE;
-  uses('./ui/title.ts', 'TITLE', [...[first, after, more].flatMap(o => Object.values(o)), ...Object.values(rest)]); uses('../../index.html', 'TITLE', [name, intro]);
+  const { first, after, more, name, intro, menu, ...rest } = TITLE;
+  uses('./ui/title.ts', 'TITLE', [...[first, after, more].flatMap(o => Object.values(o)), ...menu.flat(), ...Object.values(rest)]); uses('../../index.html', 'TITLE', [name, intro]);
   uses('./ui/pause.ts', 'PAUSE', Object.values(PAUSE)); uses('./ui/result.ts', 'REPORT', Object.values(REPORT.buttons));
+});
+
+test('복구 순위: 글은 문서와 같고, 처음 온 사람에게 결말을 말하지 않는다', () => {
+  for (const [k, o] of Object.entries(BOARD)) assert.deepEqual(Object.entries(o).map(([a, t]) => `${a} | ${t}`), text(`board.${k}`), k);
+  assert.deepEqual(blocks.filter(b => b.head[0].startsWith('board.')).map(b => b.head[0].slice(6)), Object.keys(BOARD)); // 문서에만 남은 글이 없다
+  const all = Object.values(BOARD).flatMap(o => Object.values(o)).join('\n');
+  assert.doesNotMatch(all, /금요일|주말|월요일|한기석|선배|옥상|롤백|무중단|벽시계가|탄창|쏜|\d+발/); assert.doesNotMatch(all, /공식|인증|부정/); // 서버가 확인하는 것보다 크게 말하지 않는다
+  for (const f of ['./ui/board.ts', './ui/signbox.ts', './ui/rankbox.ts']) assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), 'utf8').replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ''), /[가-힣]{2}/, f); // 글은 모두 BOARD 에서 온다
 });
 
 test('시스템 문구 표에 있는 글이 시뮬레이션에 그대로 있다', () => {
@@ -111,14 +120,14 @@ test('장면: 모든 컷의 글이 문서와 같고, 방 · 자리가 실제로 
 
 test('장애 보고서: 양식과 같고, 탄 이야기는 없다', () => {
   const marks = new ClockMarks(); marks.mergeAt = 250_000; marks.monolithAt = 500_000;
-  const r = report({ record: 692_400, time: 600, deaths: 2, kills: 61, splits: [], verified: true, marks, verify: 'ok', date: '2026년 12월 22일' });
+  const r = report({ record: 692_400, time: 600, deaths: 2, kills: 61, splits: [], verified: true, marks, verify: 'ok', date: '2026년 12월 22일', name: null }), named = report({ record: 1, time: 1, deaths: 0, kills: 0, splits: [], verified: false, marks, verify: 'ok', date: '', name: '푸딩' });
   const flat = [r.title, ...r.head.map(h => h.join(' ')), '시간표', r.columns.join(' '), ...r.timeline.map(t => t.join(' ')),
     ...r.sections.flatMap(s => (s.lines.length === 1 && s.title !== '잘못한 사람' ? [`${s.title} ${s.lines[0]}`] : [s.title, ...s.lines])), r.coffee, r.sign].join('\n');
-  const v: Record<string, string> = { verify: REPORT.verify.ok, date: '2026년 12월 22일', realTime: '금요일 밤 11시 58분', record: '11:32.4', deaths: '2', kills: '61',
+  const v: Record<string, string> = { writer: REPORT.writer, verify: REPORT.verify.ok, date: '2026년 12월 22일', realTime: '금요일 밤 11시 58분', record: '11:32.4', deaths: '2', kills: '61',
     mergeAt: '금 23:51', monolithAt: '금 23:55', realShort: '금 23:58', coffeeLine: '미지근했다. 그래도 금요일 커피다.' };
   const tidy = (t: string) => t.split('\n').map(l => l.trim().replace(/\s+/g, ' ')).filter(Boolean).join('\n');
   assert.equal(tidy(flat), tidy(text('report').join('\n').replace(/\{(\w+)\}/g, (_, k: string) => v[k])));
-  assert.deepEqual(r.stamps, ['금요일 안에 복구']); assert.equal(r.comment, text('report.comment')[0]);
+  assert.deepEqual([REPORT.writer], text('report.writer')); assert.deepEqual(named.head[1], ['쓴 사람', '푸딩 (신입, 그날 온콜)']); assert.deepEqual(r.stamps, ['금요일 안에 복구']); assert.equal(r.comment, text('report.comment')[0]);
   assert.doesNotMatch(flat, /탄창|쏜|맞힌|남은 탄|\d+발/);
   assert.deepEqual(Object.entries(REPORT.verify).map(([k, t]) => `${k} | ${t}`), text('report.verify'));
   assert.deepEqual(Object.entries(REPORT.buttons).map(([k, t]) => `${k} | ${t}`), text('report.buttons'));

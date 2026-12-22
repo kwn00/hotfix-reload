@@ -6,11 +6,11 @@ import { checkLog, inputsOf, Recorder, type ReplayLog } from '../shared/replay.t
 import { Runner, type TickInput } from '../shared/runner.ts';
 
 /**
- * 저장한 판. version 이 다르면 규칙이 달라졌을 수 있어 이어서 할 수 없다.
+ * 저장한 판. 규칙 번호(log.v)가 다르면 이어서 할 수 없다. 앱 버전은 보지 않는다: 그림만 바뀐 배포에 하던 판이 죽지 않게.
  * startedAt = 판 토큰을 받은 때. 저장 · 이어서 하기를 거듭해도 바뀌지 않는다 (서버의 기한이 판을 시작한 때부터이므로)
  */
 export interface SavedRun {
-  version: string; seed: number; token: string | null; startedAt: number; log: ReplayLog; room: string; record: number; splits: number[];
+  seed: number; token: string | null; startedAt: number; log: ReplayLog; room: string; record: number; splits: number[];
   /** 읽을 때만: 기한이 지나 토큰을 뺐다 (이어서 할 수는 있지만 기록은 남지 않는다) */
   late?: boolean;
 }
@@ -38,18 +38,19 @@ export class Session {
     this.snap = next;
     return changed;
   }
-  save(version: string): SavedRun {
-    return { version, seed: this.seed, token: this.token, startedAt: this.startedAt, log: this.recorder.log(), room: this.room.name, record: this.snap.record,
+  /** 쓰러져 있는 동안 저장해도 된다: 쓰러진 것(벌점)은 이미 기록에 들어 있어, 이어서 하면 똑같이 되살아난다 */
+  save(): SavedRun {
+    return { seed: this.seed, token: this.token, startedAt: this.startedAt, log: this.recorder.log(), room: this.room.name, record: this.snap.record,
       splits: [...this.splits] };
   }
 }
 
-/** 저장한 판이 이어서 할 수 있는 것인가 (모양 · 버전). 아니면 null. 기한이 지났으면 토큰을 빼고 돌려준다 */
-export function readSaved(text: string | null, version: string, now: number): SavedRun | null {
+/** 저장한 판이 이어서 할 수 있는 것인가 (모양 · 규칙 번호). 아니면 null. 기한이 지났으면 토큰을 빼고 돌려준다 */
+export function readSaved(text: string | null, now: number): SavedRun | null {
   if (!text) return null;
   try {
     const j = JSON.parse(text) as SavedRun;
-    if (j.version !== version || !Number.isInteger(j.seed) || checkLog(j.log) !== null) return null;
+    if (!Number.isInteger(j.seed) || checkLog(j.log) !== null) return null;
     if (j.token !== null && typeof j.token !== 'string') return null;
     const startedAt = Number(j.startedAt) || 0, late = j.token !== null && now - startedAt > RESUME_LIMIT_MS;
     return { ...j, startedAt, token: late ? null : j.token, late, room: String(j.room).slice(0, 40), record: Number(j.record) || 0 };
