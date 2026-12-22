@@ -2,7 +2,7 @@
 // - 탄 수는 점검(git status)할 때만 담는다 (직접 세는 게임)
 // - 벽 · 책상 너머의 적 · 탄 · 탄창도 담되, 주인공 시야선 밖이면 seen=false 로 표시한다 (화면은 살짝 흐리게 그린다)
 // 판정과 점수 검증은 서버가 입력 기록을 다시 돌려서 한다 (replay.ts).
-import { State, Alarm, EnemyKind, CHECK_TIME, ENEMY, visible, clear, pEye, score, recordTime, bossOf } from './game.ts';
+import { State, Alarm, Enemy, EnemyKind, CHECK_TIME, ENEMY, visible, clear, pEye, score, recordTime, bossOf } from './game.ts';
 import { ROOMS, type BossKind, type Theme } from './level.ts';
 import { GunEvent } from './gun.ts';
 
@@ -22,7 +22,9 @@ export interface AmmoView { chamber: number; mag: number | null; slots: (number 
  * seen: 주인공에게 또렷이 보이는가 (시야선 밖이거나 어두운 방에서 멀면 화면이 살짝 흐리게 그린다)
  * vuln: 맞힐 수 있는가 (모놀리스는 통풍구가 열렸을 때만) · fade: 순간이동 중의 보이는 정도 (월요일 아침)
  */
-export interface EnemyView { id: number; kind: EnemyKind; x: number; y: number; dir: 1 | -1; aim: number | null; grabbed: boolean; seen: boolean; vuln: boolean; fade: number }
+export interface EnemyView { id: number; kind: EnemyKind; x: number; y: number; dir: 1 | -1; aim: number | null; grabbed: boolean; seen: boolean; vuln: boolean; fade: number;
+  /** 남은 체력 (0~1. 맞았을 때 번쩍이고 비틀거리게) · 나를 알아챘는가 · 보스의 행동 단계 */
+  hp: number; alert: boolean; phase: Enemy['phase'] }
 export interface SnapMsg {
   t: 'snap';
   p: { x: number; y: number; vy: number; ground: boolean; crouch: boolean; face: 1 | -1; hp: number; hurt: boolean; melee: boolean };
@@ -79,6 +81,7 @@ export function snapshot(s: State): SnapMsg {
       seen: visible(s, e) && (near(e.x, e.y) || e.burst > 0),
       vuln: e.kind === 'monolith' ? e.phase === 'vent' : !(e.kind === 'monday' && (e.phase === 'warp' || e.phase === 'appear')),
       fade: e.kind !== 'monday' ? 1 : e.phase === 'warp' ? r2(Math.max(0, e.phaseT / 0.6)) : e.phase === 'appear' ? r2(1 - Math.max(0, e.phaseT / 0.4)) : 1,
+      hp: r2(e.hp / ENEMY[e.kind].hp), alert: e.sees || e.heard > 0, phase: e.phase,
     })),
     bullets: s.bullets.map(b => ({ id: b.id, x: r1(b.x), y: r1(b.y), vx: Math.round(b.vx), vy: Math.round(b.vy), enemy: b.enemy, seen: sees(b.x, b.y) })),
     mags: s.mags.map(m => ({ id: m.id, x: m.x, y: m.y, seen: sees(m.x, m.y - 6) })),

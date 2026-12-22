@@ -240,8 +240,8 @@ function frame(now: number) {
     if (!snap) tickOnce();
     const aim = currentAim();
     const view: SnapMsg = { ...snap!, events: frameEvents as SnapMsg['events'], flashes: frameFlashes, impacts: frameImpacts };
-    if (import.meta.env.DEV) Object.assign(window, { __runner: runner, __recorder: recorder, __token: token, __view: view }); // 개발 모드에서만 (시험용)
-    scene.draw(prev, view, paused ? 1 : acc / TICK, aim, dt, now, true);
+    if (import.meta.env.DEV) Object.assign(window, { __runner: runner, __recorder: recorder, __token: token, __view: view, __scene: scene }); // 개발 모드에서만 (시험용)
+    scene.draw(prev, view, paused ? 1 : acc / TICK, aim, paused ? 0 : dt, now);
     hudUpdate(view);
     rig.update(view, aim, dt, now, frameEvents);
     guide.update(view, frameEvents);
