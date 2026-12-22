@@ -1,36 +1,38 @@
 // 결과 = 장애 보고서. 한 줄씩 타자로 찍히고, 도장이 찍히고, 댓글이 늦게 달린다. 스스로 닫히지 않는다.
+import { actTimes } from '../../shared/board.ts';
 import { fmtRecord } from '../format.ts';
-import type { Report, RunSummary, Verify } from '../story/index.ts';
+import { REPORT, type Report, type RunSummary, type Verify } from '../story/index.ts';
 import { button } from './dialog.ts';
 import { arrows, beep, el, show, text } from './dom.ts';
+import { boxText, RankBox, type Placed } from './rankbox.ts';
 import { faceOf } from './sprites.ts';
 
-export interface ResultActs { again(): void; codex(): void; home(): void; retry(): void; cookie(): void }
-/** 막의 마지막 방 번호: 막마다의 시간을 나누는 자리 */
-const ACT_END = [4, 9, 14] as const;
-/** 막마다 걸린 시간 (기록이 비어 있으면 null) */
-export function actTimes(splits: readonly (number | null | undefined)[]): (number | null)[] {
-  let from: number | null = 0; return ACT_END.map(i => { const at = splits[i] ?? null, v = at !== null && from !== null ? at - from : null; from = at; return v; });
-}
+export interface ResultActs { again(): void; board(): void; codex(): void; home(): void; retry(): void; cookie(): void; name(): void }
+const B = REPORT.buttons;
 const VERIFY: Record<Verify, string> = {
-  checking: '서버가 기록을 처음부터 다시 돌려 보고 있어요', ok: '확인된 기록이에요', 'ok-unsaved': '확인된 기록이에요 (서버에 저장하지는 못했어요)', failed: '서버가 기록을 확인하지 못했어요', offline: '기록 없이 한 판이라 남지 않아요'
+  checking: '서버가 기록을 다시 돌려 보고 있어요', ok: '확인된 기록이에요', 'ok-unsaved': '확인된 기록이에요 (서버에 저장하지는 못했어요)', failed: '서버가 기록을 확인하지 못했어요', offline: '기록 없이 한 판이라 남지 않아요'
 };
 
 /** 이만큼(초) Enter · Space · Esc 를 쉬어야 단추가 듣는다: 결말의 글을 넘기던 손이 보고서까지 넘기지 않게 */
 const CALM = 0.8;
-export interface Shown { best: readonly number[]; cookie: boolean; why: string; newBest: boolean; canRetry: boolean }
+export interface Shown extends Placed { best: readonly number[]; cookie: boolean; why: string; newBest: boolean; canRetry: boolean }
 
 export class Result {
   readonly root = el('div.result.hidden');
-  private paper = el('div.paper'); private big = el('div.bigtime'); private isBest = el('p.newbest', '가장 빠른 복구!'); private acts = el('div.acts');
+  private paper = el('div.paper'); private big = el('div.bigtime'); private isBest = el('p.newbest', '내 가장 빠른 복구!'); private acts = el('div.acts');
   private state = el('p.vstate', el('i.lamp'), el('span')); private why = el('p.dim.why');
-  private retry = button('다시 확인받기', () => this.on.retry()); private cookie = button('쿠키 다시 보기', () => this.on.cookie()); private again: HTMLButtonElement;
-  private lines: HTMLElement[] = []; private n = 0; private t = 0; private late: HTMLElement[] = []; private hush = 0;
+  private box = new RankBox(() => this.on.name()); private retry = button(B.retry, () => this.on.retry()); private cookie = button(B.cookie, () => this.on.cookie()); private again: HTMLButtonElement;
+  private lines: HTMLElement[] = []; private n = 0; private t = 0; private late: HTMLElement[] = []; private marks: HTMLElement[] = []; private hush = 0; private fresh = 0;
+  /** 확인받는 중에 편 보고서: '내 가장 빠른 복구!' 의 자리를 끝까지 비워 둔다. 답이 왔을 때 아래 단추가 밀리면 잘못 누른다 */
+  private slot = false;
 
   constructor(private on: ResultActs) {
-    this.again = button('다시 하기', () => on.again(), 'go'); const btns = el('div.vbtns', this.again, button('사건 기록', () => on.codex()), button('퇴근하기', () => on.home()), this.cookie);
-    this.root.append(this.paper, el('div.rail', el('span.lab', '복구 시간'), this.big, this.isBest, this.acts, this.state, this.why, this.retry, btns)); this.paper.tabIndex = 0;
+    const two = (...b: HTMLElement[]) => { const r = el('div.two', ...b); r.dataset.row = '1'; return r; }; this.again = button(B.again, () => on.again(), 'go');
+    const btns = el('div.vbtns', this.again, two(button(B.board, () => on.board()), button(B.codex, () => on.codex())), two(button(B.home, () => on.home()), this.cookie));
+    this.root.append(this.paper, el('div.rail', el('span.lab', '복구 시간'), this.big, this.isBest, this.acts, this.state, this.why, this.box.root, this.retry, btns)); this.paper.tabIndex = 0;
     this.root.addEventListener('mousedown', () => this.finish());
+    // 결말을 마우스로 넘기던 손도 같다: 보고서가 뜨자마자 그 자리에 있던 단추(다시 하기 · 이름 적기)를 누르지 않게
+    this.root.addEventListener('click', e => { if (this.fresh > 0) { e.stopPropagation(); e.preventDefault(); this.fresh = CALM; } }, true);
   }
   get isOpen() { return !this.root.classList.contains('hidden'); }
   /** 다 찍혔는가 (도장 · 댓글까지) */
@@ -50,11 +52,14 @@ export class Result {
     this.finish();
   }
 
+  /** 위에 떴던 창이 닫혔다: 다시 쉬어야 단추가 듣는다. paper = 초점을 부른 단추가 아니라 종이로 (이름을 적은 Enter 의 다음 Enter 가 이름 창을 또 열지 않게) */
+  calm(paper: boolean) { this.hush = CALM; if (paper || !this.root.contains(document.activeElement)) this.paper.focus({ preventScroll: true }); }
+
   /** all = 처음부터 다 찍힌 채로 (지난 보고서를 다시 볼 때) */
   open(sum: RunSummary, r: Report, verify: Verify, o: Shown, all = false) {
-    show(this.root, true); this.update(sum, r, verify, o, false); this.lines = Array.from(this.paper.querySelectorAll<HTMLElement>('[data-l]'));
+    show(this.root, true); this.slot = verify === 'checking'; this.update(sum, r, verify, o, false); this.lines = Array.from(this.paper.querySelectorAll<HTMLElement>('[data-l]'));
     this.late = Array.from(this.paper.querySelectorAll<HTMLElement>('[data-late]'));
-    for (const e of [...this.lines, ...this.late]) e.classList.add('wait'); this.n = 0; this.t = -0.4; this.paper.scrollTop = 0; this.hush = CALM;
+    for (const e of [...this.lines, ...this.late]) e.classList.add('wait'); this.n = 0; this.t = -0.4; this.paper.scrollTop = 0; this.hush = this.fresh = CALM;
     if (all) { for (const e of [...this.lines, ...this.late]) e.classList.remove('wait'); this.n = this.lines.length; }
     this.paper.focus({ preventScroll: true });
   }
@@ -62,10 +67,12 @@ export class Result {
 
   /** 서버의 답이 오면 숫자 · 확인한 사람을 바꾼다. 이미 찍힌 줄은 그대로 둔다 */
   update(sum: RunSummary, r: Report, verify: Verify, o: Shown, keep = true) {
-    const shown = keep ? this.n : 0, stamped = this.late.map(e => !e.classList.contains('wait')); this.paper.replaceChildren(...this.sheet(r));
-    this.lines = Array.from(this.paper.querySelectorAll<HTMLElement>('[data-l]')); this.late = Array.from(this.paper.querySelectorAll<HTMLElement>('[data-late]'));
-    if (keep) { this.lines.forEach((e, i) => e.classList.toggle('wait', i >= shown)); this.late.forEach((e, i) => e.classList.toggle('wait', !stamped[i])); }
-    text(this.big, fmtRecord(sum.record)); show(this.isBest, o.newBest);
+    const next = this.sheet(r), of = (l: ParentNode[], q: string) => l.flatMap(e => Array.from(e.querySelectorAll<HTMLElement>(q)));
+    // 답은 여러 번 온다(확인 · 순위 · 이름). 글이 달라진 줄만 바꾼다: 종이를 새로 깔면 찍힌 도장이 그때마다 다시 찍힌다
+    if (keep) { const hold = el('div', ...next); of([hold], '[data-l], [data-late]').forEach((e, i) => { const old = this.marks[i]; if (old && old.textContent !== e.textContent) { e.classList.toggle('wait', old.classList.contains('wait')); old.replaceWith(e); } }); }
+    else this.paper.replaceChildren(...next);
+    this.marks = of([this.paper], '[data-l], [data-late]'); this.lines = of([this.paper], '[data-l]'); this.late = of([this.paper], '[data-late]');
+    text(this.big, fmtRecord(sum.record)); show(this.isBest, o.newBest || this.slot); this.isBest.classList.toggle('off', !o.newBest);
     const mine = actTimes(sum.splits), best = actTimes(o.best);
     this.acts.replaceChildren(
       ...mine.map(
@@ -75,8 +82,10 @@ export class Result {
         }
       )
     );
-    this.state.className = `vstate ${verify}`; text(this.state.querySelector('span')!, VERIFY[verify]); text(this.why, verify === 'failed' ? o.why : '');
-    show(this.why, !!this.why.textContent); show(this.retry, verify === 'failed' && o.canRetry); show(this.cookie, o.cookie);
+    const box = boxText(o, verify, sum.record); this.state.className = `vstate ${verify}`; text(this.state.querySelector('span')!, VERIFY[box && verify === 'ok-unsaved' ? 'ok' : verify]); // 저장하지 못한 것은 상자가 말한다
+    text(this.why, verify === 'failed' ? o.why : '');
+    show(this.why, !!this.why.textContent); show(this.retry, o.canRetry && (verify === 'failed' || verify === 'ok-unsaved')); text(this.retry, verify === 'failed' ? B.retry : B.resend); show(this.cookie, o.cookie);
+    this.box.update(box); const at = document.activeElement; if (at instanceof HTMLElement && this.root.contains(at) && at.offsetParent === null) this.paper.focus({ preventScroll: true }); // 고르고 있던 단추가 사라졌다
   }
   private sheet(r: Report): HTMLElement[] {
     const L = <T extends HTMLElement>(e: T) => { e.dataset.l = '1'; return e; }, late = <T extends HTMLElement>(e: T) => { e.dataset.late = '1'; return e; };
@@ -98,7 +107,7 @@ export class Result {
     ];
   }
   frame(dt: number) {
-    if (!this.isOpen) return; this.t += dt; this.hush = Math.max(0, this.hush - dt);
+    if (!this.isOpen) return; this.t += dt; this.hush = Math.max(0, this.hush - dt); this.fresh = Math.max(0, this.fresh - dt);
     const n = Math.min(this.lines.length, Math.max(0, Math.floor(this.t / 0.075)));
     if (n > this.n) {
       for (let i = this.n; i < n; i++) this.lines[i].classList.remove('wait'); if (n % 2) beep.play('type'); this.n = n;

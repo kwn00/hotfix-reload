@@ -4,6 +4,7 @@
   box-shadow: var(--frame), calc(var(--p) * 4) calc(var(--p) * 5) 0 calc(var(--p) * 1) var(--ink2); width: calc(var(--p) * 230);
   max-width: calc(100vw - var(--p) * 16); max-height: calc(100vh - var(--p) * 24); overflow: hidden; cursor: var(--cur); font: var(--fb);
 }
+.dlg:focus-visible { outline: none; }
 .dlg[open] { display: flex; flex-direction: column; animation: open 0.14s steps(4); }
 .dlg::backdrop { background: repeating-conic-gradient(rgba(11, 11, 18, 0.92) 0 25%, rgba(11, 11, 18, 0.55) 0 50%) 0 0/4px 4px; }
 .dhead { flex: none; display: flex; align-items: center; gap: calc(var(--p) * 5); padding: calc(var(--p) * 4) calc(var(--p) * 5); background: var(--s0); }

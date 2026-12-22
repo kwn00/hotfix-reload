@@ -1,4 +1,5 @@
 import type { IncomingMessage } from 'node:http';
+import { isIPv6 } from 'node:net';
 
 export class TokenBucket {
   private tokens: number; private last = Date.now();
@@ -22,7 +23,18 @@ export function clientIp(req: IncomingMessage): string {
   return req.socket.remoteAddress ?? '?';
 }
 
-/** 다른 사이트의 페이지가 이 서버에 WebSocket 을 여는 것을 막는다 (ALLOWED_ORIGINS 가 없으면 같은 호스트만). */
+/** 요청 수를 세는 단위. IPv6 는 한 집이 앞 64비트를 통째로 받아 주소를 바꿔 가며 제한을 피할 수 있으므로 앞 네 덩이로 묶는다 */
+export function addressGroup(ip: string): string {
+  if (!isIPv6(ip)) return ip;
+  const v4 = /:(\d+\.\d+\.\d+\.\d+)$/.exec(ip)?.[1]; if (v4) return v4; // ::ffff:1.2.3.4
+  const [head, tail] = ip.replace(/%.*$/, '').split('::').map(s => s.split(':').filter(Boolean)), all = tail ? [...head, ...Array<string>(8 - head.length - tail.length).fill('0'), ...tail] : head;
+  return all.slice(0, 4).map(x => parseInt(x, 16).toString(16)).join(':');
+}
+
+/**
+ * 다른 사이트의 페이지가 판을 올리거나 이름을 바꾸는 것을 막는다 (ALLOWED_ORIGINS 가 없으면 같은 호스트만).
+ * 바꾸는 요청(POST)에만 쓴다: 브라우저는 같은 사이트의 GET 에 Origin 을 붙이지 않아 운영에서 모두 거절된다
+ */
 export function originAllowed(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
   if (!origin) return process.env.NODE_ENV !== 'production';
