@@ -9,6 +9,7 @@ import { glowMaterial, OVER, staticMaterial } from '../materials.ts';
 import { surface } from './surfaces.ts';
 import { BACK_Z, FRONT_Z, SOLID_Z, type Dress, type DressCtx, type SolidBox } from './types.ts';
 import { buildSky } from './sky.ts';
+import { buildReadables } from './readables.ts';
 
 /** 단면(잘린 면)의 색: 거의 검정. 안쪽의 밝은 방에 눈이 가게 한다 */
 const CUT: Mat = { c: '#08080d', rough: 0.95 };
@@ -158,6 +159,7 @@ export function buildRoom(r: RoomMsg, dress: Dress): BuiltRoom {
 
   // ---------- 방마다의 꾸밈 ----------
   dress.build(ctx);
+  buildReadables(ctx, r.room);
 
   // ---------- 유리 · 스위치 · 문 ----------
   const glassTiles = new Map<number, THREE.Mesh>(), gg = new THREE.BoxGeometry(5, TILE, 88); trash.push(gg);

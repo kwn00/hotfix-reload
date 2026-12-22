@@ -39,6 +39,8 @@ export interface Shot {
   /** 컷의 길이(초). 글을 다 보여 준 뒤에도 이만큼은 머문다 */
   time: number;
   lines: ChatLine[];
+  /** 그림 속 화면에 적힌 글 (벽시계 · 승인 창 …) */
+  screen?: string[];
   /** 화면 효과 */
   fx?: 'flash' | 'blackout' | 'alarm' | 'clock' | 'rewind' | 'sunrise';
 }
