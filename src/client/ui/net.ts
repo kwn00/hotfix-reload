@@ -12,7 +12,7 @@ export async function wake(on: (s: ServerState) => void): Promise<void> {
   } catch { on('offline'); }
 }
 
-export type Start = { kind: 'ok'; token: string; seed: number } | { kind: 'old' } | { kind: 'offline' };
+export type Start = { kind: 'ok'; token: string; seed: number; /** 토큰을 받은 때 */ at: number } | { kind: 'old' } | { kind: 'offline' };
 /** 서버가 시드를 정하고 서명한 판 토큰을 준다. 받지 못해도 플레이는 할 수 있다 (기록만 남지 않는다) */
 export async function startRun(signal: AbortSignal): Promise<Start> {
   try {
@@ -21,7 +21,7 @@ export async function startRun(signal: AbortSignal): Promise<Start> {
     const j = await r.json() as { token?: unknown; seed?: unknown; version?: unknown };
     // 서버가 새 버전이면 이 화면(옛 버전)으로 한 판은 확인받을 수 없다: 새로고침을 권한다
     if (typeof j.version === 'string' && j.version !== APP_VERSION) return { kind: 'old' };
-    if (typeof j.token === 'string' && Number.isInteger(j.seed)) return { kind: 'ok', token: j.token, seed: j.seed as number };
+    if (typeof j.token === 'string' && Number.isInteger(j.seed)) return { kind: 'ok', token: j.token, seed: j.seed as number, at: Date.now() };
   } catch { /* 서버 없이 */ }
   return { kind: 'offline' };
 }

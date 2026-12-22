@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CueTracker, GUN_AT, MUFFLE, ambientOf, place, sirenGap, spaceOf, surfaceOf, type Cue } from './audio/cues.ts';
+import { CueTracker, GUN_AT, MUFFLE, ambientOf, place, sirenGap, TELL_LEAD, spaceOf, surfaceOf, type Cue } from './audio/cues.ts';
+import { LAST_CALL } from './gfx/aim.ts';
 import { SOUND_IDS } from './audio/synth.ts';
 import { ROOMS } from '../shared/level.ts';
 import { ENEMY, SIREN, TICK, enterRoom, makeEnemy, newGame, type State } from '../shared/game.ts';
@@ -94,13 +95,14 @@ test('적의 총소리: 쏜 자리에서, 멀수록 작게, 벽 너머면 먹먹
   assert.equal(shot(200, true).lowpass, 0); assert.equal(shot(200, false).lowpass, MUFFLE);
   assert.ok(Math.abs(place({ x: 0, y: 0 }, 9999, 0).pan) <= 0.85);
 });
-test('조준 예고: 쏘기 직전 0.25초에 끝이 맞춰지고, 조준이 풀리면 끊긴다', () => {
-  const p = new Player(withFoe('bug', 200)), e = snapshot(p.st).enemies[0], tele = ENEMY.bug.telegraph; let told = 0, fires = 0;
+test('조준 예고: 조준선이 하얗게 깜빡이기 시작하는 때(쏘기 0.5초 전)에 울리고, 조준이 풀리면 끊긴다', () => {
+  assert.equal(TELL_LEAD, LAST_CALL, '소리와 깜빡임이 같은 때를 알린다');
+  const p = new Player(withFoe('bug', 200)), e = snapshot(p.st).enemies[0], tele = ENEMY.bug.telegraph; let told = 0, at = 0;
   for (let t = 0; t < tele; t += DT) {
     const r = p.show({ enemies: [{ ...e, aim: 3, wind: Math.round(t / tele * 100) / 100 }] }); const c = find(r.cues, 'aimTell');
-    if (c) { told++; fires = p.now - DT + c.delay + 0.25; }
+    if (c) { told++; at = p.now - DT + c.delay; }
   }
-  assert.equal(told, 1); assert.ok(Math.abs(fires - tele) < 0.04, `예고 끝 ${fires} / 발사 ${tele}`);
+  assert.equal(told, 1); assert.ok(Math.abs(tele - at - TELL_LEAD) < 0.04, `예고 ${at} / 발사 ${tele}`);
   p.stops = []; p.show({ enemies: [{ ...e, aim: 3, wind: 0.9 }] }); p.show({ enemies: [{ ...e, aim: null, wind: 0 }] }); assert.deepEqual(p.stops, [`aim${e.id}`]);
 });
 test('쓰러뜨림: 있던 자리에서 소리가 나고, 아직 산 적을 맞히면 맞은 소리', () => {

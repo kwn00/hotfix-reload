@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { issueRun, readToken, finishRun } from './runs.ts';
+import { issueRun, readToken, finishRun, precheckToken, TOKEN_TTL_MS } from './runs.ts';
 import { Runner, NO_INPUT } from '../src/shared/runner.ts';
 import { Recorder } from '../src/shared/replay.ts';
 import { score } from '../src/shared/game.ts';
 import { MemoryStore, type RunStore } from './store.ts';
+import { RESUME_LIMIT_MS } from '../src/client/session.ts';
+import { PENDING_LIMIT } from '../src/client/ui/store.ts';
 
 const mem = () => new MemoryStore();
 
@@ -85,4 +87,11 @@ test('예전 형식의 입력 기록(REPLAY_VERSION 이 다름)은 받지 않는
   const log = play(a.seed, 60).log;
   const r = await finishRun(new MemoryStore(), a.token, { ...log, v: 1 }, t0 + 5_000);
   assert.ok(!r.ok && r.error.includes('업데이트'));
+});
+
+test('토큰은 시작한 지 하루 동안 유효하고, 화면은 그보다 먼저 기한이 지난 것으로 본다', () => {
+  const t0 = 1_700_000_000_000, { token } = issueRun(t0);
+  assert.ok(precheckToken(token, t0 + 20 * 60 * 60 * 1000).ok); assert.ok(precheckToken(token, t0 + TOKEN_TTL_MS).ok);
+  const late = precheckToken(token, t0 + TOKEN_TTL_MS + 1); assert.ok(!late.ok && late.status === 400);
+  assert.ok(RESUME_LIMIT_MS < PENDING_LIMIT && PENDING_LIMIT < TOKEN_TTL_MS);
 });

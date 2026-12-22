@@ -69,8 +69,8 @@ export const GUN_AT = {
   back: CYCLE.back, fwd: CYCLE.back + CYCLE.fwd, lock: CYCLE.back + CYCLE.fwd * Math.sqrt(2 / 11), jam: CYCLE.back + CYCLE.fwd * Math.sqrt(7 / 11),
   pulled: CYCLE.pull, rackFwd: CYCLE.pull + CYCLE.hold + CYCLE.fwd, rackLock: CYCLE.pull + CYCLE.hold + CYCLE.fwd * Math.sqrt(2 / 11),
 };
-/** 예고음의 길이: 소리가 끝나는 순간 탄이 나온다 */
-export const TELL = 0.25;
+/** 예고음은 쏘기 이만큼(초) 전에 울린다: 조준선이 하얗게 깜빡이기 시작하는 때(gfx/aim.ts 의 LAST_CALL)와 같다 */
+export const TELL_LEAD = 0.5;
 /** 경보 간격: 남은 시간이 줄수록 촘촘하다 (남은 시간 → 다음 소리까지, 초) */
 export const sirenGap = (left: number) => 0.13 + 0.15 * clamp(left / 3, 0, 1);
 
@@ -153,7 +153,7 @@ export class CueTracker {
         break;
       case 'grab': hands('magGrab', 0.85); break;
       case 'stow': this.say('magGrab', 'body', 0.75, 6, { rate: own * 0.88 }); break;
-      case 'hand-full': case 'empty-slot': case 'no-slot': case 'no-mag': hands('pat', 0.7); break;
+      case 'hand-full': case 'empty-slot': case 'no-slot': case 'no-mag': case 'no-grip': case 'mag-in': hands('pat', 0.7); break;
       case 'pickup': hands('pickup', 0.8); break;
       case 'hit': this.say('hurt', 'body', 1, 10); break;
       case 'dead': this.say('dead', 'ui', 1, 10); this.stopAll(); break;
@@ -265,7 +265,7 @@ export class CueTracker {
     for (const [id, v] of this.foes) if (!next.has(id) && v.aiming) this.stops.push(`aim${id}`);
     this.foes = next;
   }
-  /** 조준: 저격수는 조준하는 내내 가늘게, 누구든 쏘기 직전 0.25초에 또렷하게 알린다 (눈으로 못 본 적을 피할 수 있게) */
+  /** 조준: 저격수는 조준하는 내내 가늘게, 누구든 쏘기 0.5초 전(조준선이 하얗게 깜빡이는 때)에 또렷하게 알린다 (눈으로 못 본 적을 피할 수 있게) */
   private aim(s: SnapMsg, e: EnemyView, q: Seen, telegraph: number, world: number, rate: number) {
     const aiming = e.aim !== null && e.wind < 1, tag = `aim${e.id}`;
     if (!aiming) { if (q.aiming && e.wind < 1) this.stops.push(tag); q.aiming = false; q.told = false; return; }
@@ -273,9 +273,8 @@ export class CueTracker {
     if (!q.aiming && e.kind === 'qa' && left > 0.6) this.from(s, e, e.seen, 'qaAim', 'foe', 0.8, 8,
       { tag, rate: clamp(1.6 / (left / world), 0.3, 1.1), lowpass: e.seen ? 0 : 2600 });
     q.aiming = true;
-    const real = left / world, dur = TELL / rate;
-    if (!q.told && e.kind !== 'monolith' && real <= dur + 0.05) {
-      q.told = true; this.from(s, e, e.seen, 'aimTell', 'foe', 0.9, 9, { tag, rate, delay: Math.max(0, real - dur), lowpass: e.seen ? 0 : 3200 });
+        if (!q.told && e.kind !== 'monolith' && left <= TELL_LEAD + 0.05 * world) {
+      q.told = true; this.from(s, e, e.seen, 'aimTell', 'foe', 0.9, 9, { tag, rate, delay: Math.max(0, (left - TELL_LEAD) / world), lowpass: e.seen ? 0 : 3200 });
     }
   }
   private phase(s: SnapMsg, e: EnemyView, rate: number) {

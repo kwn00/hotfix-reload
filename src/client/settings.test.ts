@@ -19,3 +19,10 @@ test('화질 자동: 느린 채로 2초가 지나야 한 단계씩 내리고, �
   for (let i = 0; i < 400; i++) q.add(40); assert.equal(q.level, 'low');
   const r = new AutoQuality(); for (let i = 0; i < 40; i++) r.add(900); assert.equal(r.level, 'high');
 });
+
+test('화질 자동: 싸우는 중에 낮음으로 내려야 하면 쉬는 틈까지 미룬다 (보통으로는 바로 내린다)', () => {
+  const q = new AutoQuality(), slow = (n: number, fighting: boolean) => { let k = 0; for (let i = 0; i < n; i++) if (q.add(40, fighting)) k++; return k; };
+  assert.equal(slow(50, true), 1); assert.equal(q.level, 'medium');
+  assert.equal(slow(400, true), 0); assert.equal(q.level, 'low'); // 정해졌지만 아직 바꾸라고 하지 않는다
+  assert.equal(q.add(8, true), false); assert.equal(q.add(8, false), true); assert.equal(q.add(8, false), false);
+});

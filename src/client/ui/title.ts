@@ -6,10 +6,15 @@ import { arrows, beep, el, show, text } from './dom.ts';
 import { Logo } from './logo.ts';
 import type { ServerState } from './net.ts';
 import { dither, ICON, sprite } from './sprites.ts';
-import { best, get, getJson, K } from './store.ts';
+import { best, get, K, readLast } from './store.ts';
 
-export interface TitleActs { start(): void; resume(): void; practice(): void; codex(): void; settings(): void; news(): void; story(): void; replay(): void; retry(): void }
-export interface LastReport { record: number; deaths: number; coffee: string }
+export interface TitleActs {
+  start(): void; resume(): void; practice(): void; codex(): void; settings(): void; news(): void; story(): void; replay(): void; retry(): void; last(): void
+}
+/** pending: 확인받지 못한 완주 기록 (sending = 지금 올리는 중). token 이 없는 판은 이어서 해도 기록이 남지 않는다 */
+export interface TitleState { saved: { room: string; record: number; token: string | null } | null; pending: 'no' | 'waiting' | 'sending'; news: boolean; replay: boolean }
+/** 창이 낮을 때 줄이는 차례: [영문 로고 · 한글 로고]의 배율 (픽셀이 뭉개지지 않게 정수로만. 0 = 숨김) */
+const LOGO = [[3, 2], [2, 1], [2, 0], [1, 1], [1, 0]] as const;
 const SERVER: Record<ServerState, string> = { ready: '서버 준비됨', waking: '서버를 깨우는 중 (보통 1분 안)', offline: '서버에 닿지 않아요 · 기록 없이 할 수 있어요' };
 
 export class Title {
@@ -20,24 +25,26 @@ export class Title {
   private resume = item('이어서 복구', () => this.on.resume(), { note: '', cls: 'resume' }); private news = item('새 소식', () => this.on.news(), { note: '' });
   private story = item('이야기', () => this.on.story(), { note: '' }); private replay = item('첫 장면 다시 보기', () => this.on.replay());
   private bestEl = el('b.best'); private bestBox = el('div.bestbox', sprite(ICON.clock, 2), el('div', el('span.lab', '가장 빠른 복구'), this.bestEl)); private last = el('p.lastrep');
+  private lastBtn = button('지난 보고서 보기', () => this.on.last(), 'small');
   private server = el('p.server', el('i.lamp'), el('span')); private status = el('p.tstatus'); private retry = button('다시 올리기', () => this.on.retry(), 'small');
-  private pend = el('div.pend.hidden', el('span', '확인받지 못한 완주 기록이 있어요'), this.retry);
+  private pendText = el('span'); private pend = el('div.pend.hidden', this.pendText, this.retry); private col = el('div.tcol');
 
   constructor(private on: TitleActs) {
     this.start.type = 'button'; this.start.id = 'start'; this.start.addEventListener('click', () => { beep.play('ok'); on.start(); });
     this.start.append(el('small', '누르면 게임이 시작돼요'));
     this.moreBtn = button(
-      '내용 더 보기', () => { const open = this.more.classList.contains('hidden'); show(this.more, open); text(this.moreBtn, open ? '나중에 읽기' : '내용 더 보기'); }, 'small'
+      '내용 더 보기', () => { const open = this.more.classList.contains('hidden'); show(this.more, open); text(this.moreBtn, open ? '나중에 읽기' : '내용 더 보기'); this.fit(); }, 'small'
     );
     const pair = (...b: HTMLElement[]) => { const r = el('div.mrow', ...b); r.dataset.row = '1'; return r; };
-    const col = el('div.tcol', this.logo.root, this.tag,
-      el('div.req', el('div.rq1', sprite(ICON.note), el('span', '승인 요청 1건'), el('i.badge', '1')), el('div.rq2', this.reqName, this.moreBtn), this.more, this.start),
-      el('nav.menu', this.resume, pair(item('장전 연습', on.practice), item('사건 기록', on.codex)), pair(item('설정', on.settings), this.news), pair(this.story, this.replay)),
-      this.pend, this.status);
+    this.col.append(this.logo.root, this.tag,
+      el('div.req', el('div.rq1', sprite(ICON.note), el('span', '승인 요청 1건'), el('i.badge', '1')), el('div.rq2', this.reqName, this.moreBtn), this.more, this.start), this.pend,
+      el('nav.menu', this.resume, pair(item('장전 연습', on.practice), item('사건 기록', on.codex)), pair(item('설정', on.settings), this.news), pair(this.story, this.replay)), this.status);
     this.status.setAttribute('role', 'status');
-    const side = el('div.tside', this.bestBox, this.last, this.server, el('p.ver', `v${APP_VERSION}`));
-    this.root.append(col, side, el('div.tfoot', el('p', '배포 = 새 버전 내보내기 · 롤백 = 내보내기 전으로 되돌리기 · 온콜 = 고장 나면 달려가는 당번'), el('p', '남은 탄은 화면에 안 나와요. 직접 세세요. 두 방 맞으면 그 방 처음부터.')));
-    this.root.addEventListener('keydown', e => { if (arrows(col, e, () => beep.play('move'))) e.stopPropagation(); });
+    const side = el('div.tside', this.bestBox, this.last, this.lastBtn, this.server, el('p.ver', `v${APP_VERSION}`));
+    this.root.append(el('div.tmain', this.col, side), el('div.tfoot', el('p', '배포 = 새 버전 내보내기 · 롤백 = 내보내기 전으로 되돌리기 · 온콜 = 고장 나면 달려가는 당번'),
+      el('p', '남은 탄은 화면에 안 나와요. 직접 세세요. 두 방 맞으면 그 방 처음부터.')));
+    this.root.addEventListener('keydown', e => { if (arrows(this.root, e, () => beep.play('move'))) e.stopPropagation(); });
+    void document.fonts?.ready.then(() => this.fit()); // 글꼴이 늦게 오면 높이가 달라진다
   }
 
   private shade: HTMLCanvasElement | null = null;
@@ -45,29 +52,48 @@ export class Title {
   resize(w: number, h: number, dot: number, side: number) {
     const d = dot * 2, cols = Math.ceil(w / d), edge = (side + dot * 236) / w, c = dither(cols, Math.ceil(h / d), '#0b0b12', u => 1 - (u - edge * 0.8) / 0.3);
     c.classList.add('shade'); c.style.width = `${cols * d}px`; c.style.height = `${Math.ceil(h / d) * d}px`;
-    this.shade?.remove(); this.shade = c; this.root.prepend(c);
+    this.shade?.remove(); this.shade = c; this.root.prepend(c); this.fit();
+  }
+  /** 왼쪽 칸이 넘치지 않을 때까지 로고를 줄인다. 글 · 단추가 늘거나 줄 때마다 부른다 (그래도 넘치면 칸이 스크롤된다) */
+  private fit() {
+    if (!this.isOpen) return;
+    const px = (n: number) => `calc(var(--p) * ${n})`, cvs = Array.from(this.logo.root.querySelectorAll('canvas'));
+    for (const size of LOGO) {
+      cvs.forEach((c, i) => { const k = size[i]; show(c, k > 0); c.style.width = px(c.width * k); c.style.height = px(c.height * k); });
+      this.logo.root.style.marginLeft = px(Math.round(size[0] * -14 / 3)); cvs[1].style.marginLeft = px(size[0] * 14 - 1); // 한글은 RELOAD 의 왼쪽 끝에 맞춘다
+      if (this.col.scrollHeight <= this.col.clientHeight) return;
+    }
   }
 
-  open(o: { saved: { room: string; record: number } | null; pending: boolean; news: boolean; story: boolean; replay: boolean }) {
-    const b = best(), done = b > 0 || !!get(K.cleared), last = getJson<LastReport | null>(K.last, null, x => typeof (x as LastReport | null)?.record === 'number');
+  open(o: TitleState) {
+    show(this.root, true); this.say(''); this.busy(false); this.refresh(o);
+    (o.saved ? this.resume : this.start).focus({ preventScroll: true }); this.t = 0; this.racked = false;
+  }
+  /** 보이는 값만 바꾼다: 초점 · 진행 글 · 잠긴 단추는 그대로 (기록이 뒤늦게 확인됐을 때) */
+  refresh(o: TitleState) {
+    const b = best(), done = b > 0 || !!get(K.cleared), last = readLast(get(K.last));
     text(this.tag, done ? '금요일 밤 11시 46분. 이번에는 끝까지 읽었다.' : '금요일 밤 11시 46분. 승인 하나만 누르면 퇴근이다.');
     text(this.reqName, done ? '마지막으로 하나만 · 한기석' : '마지막으로 하나만'); text(this.start.querySelector('span')!, done ? '읽고 승인하기' : '승인하고 퇴근하기');
+    show(this.moreBtn, !done); if (done) show(this.more, false); // 다 깬 사람은 결말에서 끝까지 읽었다
     show(this.bestBox, b > 0); text(this.bestEl, b ? fmtRecord(b) : ''); const old = Number(get(K.oldScore) || 0);
     text(this.last, last ? `지난 보고서: 복구 ${fmtRecord(last.record)} · 되살리기 ${last.deaths}번 · 두고 온 커피는 ${last.coffee}` : !b && old ? `예전 최고 점수 ${old}` : '');
-    show(this.last, !!this.last.textContent);
-    show(this.resume, !!o.saved); if (o.saved) text(this.resume.querySelector<HTMLElement>('.mn')!, `${o.saved.room} · ${fmtRecord(o.saved.record)}`);
-    const n = this.news.querySelector<HTMLElement>('.mn')!; text(n, o.news ? 'NEW' : ''); n.classList.toggle('new', o.news); this.setStory(o.story);
-    show(this.replay, o.replay); show(this.pend, o.pending); this.say(''); this.busy(false);
-    show(this.root, true); (o.saved ? this.resume : this.start).focus({ preventScroll: true }); this.t = 0; this.racked = false;
+    show(this.last, !!this.last.textContent); show(this.lastBtn, !!last?.full);
+    show(this.resume, !!o.saved);
+    if (o.saved) {
+      text(this.resume.querySelector<HTMLElement>('.ml')!, o.saved.token ? '이어서 복구' : '기록 없이 이어서');
+      text(this.resume.querySelector<HTMLElement>('.mn')!, `${o.saved.room} · ${fmtRecord(o.saved.record)}`);
+    }
+    const n = this.news.querySelector<HTMLElement>('.mn')!; text(n, o.news ? 'NEW' : ''); n.classList.toggle('new', o.news); show(this.replay, o.replay);
+    show(this.pend, o.pending !== 'no'); show(this.retry, o.pending === 'waiting');
+    text(this.pendText, o.pending === 'sending' ? '기록을 확인받는 중이에요' : '확인받지 못한 완주 기록이 있어요'); this.fit();
   }
   close() { show(this.root, false); }
   get isOpen() { return !this.root.classList.contains('hidden'); }
   setStory(on: boolean) {
-    text(this.story.querySelector<HTMLElement>('.ml')!, on ? '이야기 끄기' : '이야기 켜기'); text(this.story.querySelector<HTMLElement>('.mn')!, on ? '' : '채팅 · 쪽지 · 장면 없이');
+    text(this.story.querySelector<HTMLElement>('.ml')!, on ? '이야기 끄기' : '이야기 켜기'); text(this.story.querySelector<HTMLElement>('.mn')!, on ? '' : '지금은 꺼져 있어요');
   }
   setServer(s: ServerState) { this.server.className = `server ${s}`; text(this.server.querySelector('span')!, SERVER[s]); }
-  setPending(on: boolean) { show(this.pend, on); this.retry.disabled = false; }
-  say(t: string) { text(this.status, t); show(this.status, !!t); }
+  say(t: string) { const on = !!t; text(this.status, t); if (this.status.classList.contains('hidden') === on) { show(this.status, on); this.fit(); } }
   busy(on: boolean) { this.start.disabled = on; this.resume.disabled = on; }
   frame(dt: number, still: boolean) {
     this.t += dt;

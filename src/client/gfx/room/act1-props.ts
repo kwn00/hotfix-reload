@@ -99,13 +99,12 @@ export function plantArt(c: DressCtx, x: number, y: number, z: number, h = 38, p
     i.b(cx - 6, by, 12, 10, pot).r(cx - 7, by, 14, 2, tone(pot, 0.2));
   }), x, y, z);
 }
-/** 유리 칸막이의 앞 기둥 · 윗틀을 밝게: 막히는 것이 한눈에 보이게 (유리와 틀은 shell.ts 가 그린다) */
+/** 유리 칸막이의 앞 틀을 방의 색으로 밝게: 칸의 양끝에 얇게 세운다 (유리 · 윗날 · 틀은 shell.ts 가 그린다. 여기 것은 깨져도 남으므로 지나갈 길을 막아 보이면 안 된다) */
 export function glassEdge(c: DressCtx, color = '#c3cbe8') {
   for (let x = 1; x < c.r.w - 1; x++) for (let y = 1; y < c.r.h - 1; y++) if (c.tile(x, y) === 4 && c.tile(x, y - 1) !== 4) {
     let n = 1; while (c.tile(x, y + n) === 4) n++;
-    const cx = x * 32 + 16, top = -y * 32, h = n * 32, m: Mat = { c: color, rough: 0.4, glow: 0.16 };
-    c.kit.box(2.8, h, 1.4, cx, top - h / 2, 16.2, m); if (c.tile(x, y - 1) !== 1) c.kit.box(6, 2.4, 92, cx, top - 1.2, -30, m);
-      c.kit.box(12, 3, 3, cx, top - h + 1.5, 16, m);
+    const cx = x * 32 + 16, top = -y * 32, h = n * 32, m: Mat = { c: color, rough: 0.4, glow: 0.12 };
+    for (const s of [-1, 1]) c.kit.box(1.4, h, 1.4, cx + s * 15.3, top - h / 2, 16.2, m); c.kit.box(32, 1.4, 1.4, cx, top - h + 0.7, 16.2, m);
   }
 }
 /** 모니터 (받침까지 w × h점) */

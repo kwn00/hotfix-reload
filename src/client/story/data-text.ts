@@ -60,26 +60,26 @@ export const DEATH_AUTO: [string, string] = ['Segmentation fault (core dumped)',
 
 /** 프롤로그 4장에서 서버를 기다릴 때 막대 아래의 작은 글 */
 export const PRO_WAIT = '서버를 깨우는 중이에요. 금요일 밤이라 서버도 졸려요.';
+/** 타이틀의 글. 항목 하나가 화면(ui/title.ts)의 조각 하나다 */
 export const TITLE = {
+  name: '핫픽스 리로드',
   /** 처음 온 사람 */
-  first: {
-    name: '핫픽스 리로드', line: '금요일 밤 11시 46분. 승인 하나만 누르면 퇴근이다.', request: '승인 요청 1건 · 마지막으로 하나만',
-    more: '내용 더 보기', start: '승인하고 퇴근하기', startHint: '누르면 게임이 시작돼요',
-    words: '배포 = 새 버전 내보내기 · 롤백 = 내보내기 전으로 되돌리기 · 온콜 = 고장 나면 달려가는 당번',
-    ammo: '남은 탄은 화면에 안 나와요. 직접 세세요. 두 방 맞으면 그 방 처음부터.',
-  },
-  /** [내용 더 보기] 를 눌렀을 때 */
-  more: { line: '월요일 7시에 문제가 나면…', rest: '(3줄 더 있음)', close: '나중에 읽기' },
+  first: { line: '금요일 밤 11시 46분. 승인 하나만 누르면 퇴근이다.', request: '마지막으로 하나만', start: '승인하고 퇴근하기' },
   /** 한 번 끝까지 깬 뒤. last 의 {중괄호}는 clock.ts 의 fill 로 채운다 */
-  after: {
-    name: '핫픽스 리로드', line: '금요일 밤 11시 46분. 이번에는 끝까지 읽었다.', request: '승인 요청 1건 · 마지막으로 하나만 · 한기석', start: '읽고 승인하기',
-    last: '지난 보고서: 복구 {record} · 되살리기 {deaths}번 · 두고 온 커피는 {coffee}',
-  },
+  after: { line: '금요일 밤 11시 46분. 이번에는 끝까지 읽었다.', request: '마지막으로 하나만 · 한기석', start: '읽고 승인하기',
+    last: '지난 보고서: 복구 {record} · 되살리기 {deaths}번 · 두고 온 커피는 {coffee}' },
+  badge: '승인 요청 1건', startHint: '누르면 게임이 시작돼요',
+  /** 처음 온 사람의 [내용 더 보기] 단추(open)와, 눌렀을 때 나오는 두 줄 · 바뀐 단추 */
+  more: { open: '내용 더 보기', line: '월요일 7시에 문제가 나면…', rest: '(3줄 더 있음)', close: '나중에 읽기' },
+  /** 아래의 안내 두 줄 */
+  words: '배포 = 새 버전 내보내기 · 롤백 = 내보내기 전으로 되돌리기 · 온콜 = 고장 나면 달려가는 당번',
+  ammo: '남은 탄은 화면에 안 나와요. 직접 세세요. 두 방 맞으면 그 방 처음부터.',
   codex: '사건 기록', news: '새 소식', storyOn: '이야기 켜기', storyOff: '이야기 끄기',
   /** 소개 문장 (README · 공유) */
   intro: '읽지 않고 누른 승인 하나. 권총 한 자루. 옥상까지 방 열다섯 개.',
-  pause: ['잠깐 멈춤', '스톱워치도 같이 멈췄어요. 아무 키나 누르면 이어서 해요'],
 } as const;
+/** 멈춤 메뉴(ui/pause.ts)의 제목과 그 아래 한 줄 (판에서 · 장전 연습에서) */
+export const PAUSE = { title: '잠깐 멈춤', run: '스톱워치도 같이 멈췄어요.', practice: '연습은 기록에 남지 않아요.' } as const;
 
 /** 장애 보고서 양식. {중괄호}는 report.ts 가 채운다 */
 export const REPORT = {

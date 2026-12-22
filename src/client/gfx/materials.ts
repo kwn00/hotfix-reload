@@ -1,6 +1,6 @@
 // 재질: three 의 표준 재질(PBR)에 세 가지를 더한다.
 // 1) 꼭짓점에 적은 재료값(거칠기 · 금속 · 빛남 · 깜빡임)  2) 미리 구운 빛(방) · 그 자리의 주변광(캐릭터)
-// 3) 캐릭터 연출: 흐려짐(점무늬로 버리기) · 가려진 적의 신호 표시 · 맞을 때 번쩍임 · 쓰러질 때 조각나 흩어짐 · 가장자리 빛
+// 3) 캐릭터 연출: 흐려짐(점무늬로 버리기) · 가려진 적의 흐린 모습 · 맞을 때 번쩍임 · 쓰러질 때 조각나 흩어짐 · 가장자리 빛
 import * as THREE from 'three';
 import { P } from './pixel.ts';
 
@@ -94,6 +94,8 @@ float hrBayer( vec2 p ) {
   float v = mod( a.x * 2.0 + a.y * 3.0 + mod( a.x * a.y, 2.0 ) * 1.0, 4.0 ) * 4.0 + mod( a.x + a.y * 2.0, 4.0 );
   return ( v + 0.5 ) / 16.0;
 }
+// 외곽선의 알파: 0 = 검은 선, 1 = 선 없음, 그 사이(0.45 까지) = 가려진 적의 테두리 색 (빨강 · 초록 · 파랑을 8단씩 한 수에 적는다)
+float hrLine( float no, vec3 c ) { c = floor( sqrt( clamp( c, 0.0, 1.0 ) ) * 7.0 + 0.5 ); return no > 0.5 ? no : dot( c, vec3( 64.0, 8.0, 1.0 ) ) / 1140.0; }
 float hrHash( vec3 p ) { p = fract( p * 0.3183099 + vec3( 0.71, 0.113, 0.419 ) ); p *= 17.0; return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) ); }
 vec3 hrDetail( vec3 wn ) {
   vec3 a = abs( wn );
@@ -179,18 +181,17 @@ function patch(mat: THREE.MeshStandardMaterial, f: Flavor) {
         float hrF = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 2.6 );
         outgoingLight += uRim * hrF * ( 0.35 + 0.65 * saturate( hrNn.y * 0.6 + 0.5 ) );
         outgoingLight *= uTint;
-        // 가려진 적: 윤곽만 떠오르는 신호처럼 (헤드폰의 온콜 앱이 잡은 신호)
+        // 가려진 적: 제 그림을 어둡고 옅게 남긴다. 신호색 테두리는 engine.ts 가 외곽선 자리에 두른다 (구멍을 뚫으면 그 자리가 검은 외곽선이 된다)
         if ( uGhost > 0.0 ) {
-          float ln = 0.55 + 0.45 * sin( vWP.y * 1.6 - uTime * 5.0 );
-          vec3 gh = uEdge * ( 0.22 + 0.8 * hrF ) * ln + totalEmissiveRadiance * 0.7; // 눈은 남는다
-          outgoingLight = mix( outgoingLight, gh, uGhost );
+          vec3 gb = outgoingLight - totalEmissiveRadiance; float gl = dot( gb, vec3( 0.3, 0.6, 0.1 ) );
+          outgoingLight = mix( outgoingLight, mix( vec3( gl ) * vec3( 0.86, 0.92, 1.2 ), gb, 0.5 ) * 0.3 + uEdge * 0.03 + totalEmissiveRadiance * 0.35, uGhost );
         }
         if ( uDissolve > 0.0 ) outgoingLight += uEdge * 5.0 * smoothstep( 0.16, 0.0, hrD );
         outgoingLight = mix( outgoingLight, uFlash.rgb, uFlash.a );
         #endif
         #include <opaque_fragment>
         #ifdef HR_ACTOR
-        gl_FragColor.a = uOutline; // 외곽선을 그릴 자리 표시 (engine.ts 가 읽는다)
+        gl_FragColor.a = hrLine( uOutline, uEdge * uGhost ); // 외곽선을 그릴 자리 표시 (engine.ts 가 읽는다)
         #endif`);
   };
   mat.customProgramCacheKey = () => `hr:${defs}`;

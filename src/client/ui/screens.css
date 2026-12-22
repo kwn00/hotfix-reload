@@ -64,6 +64,8 @@
 .skip:hover { color: var(--hi); }
 /* 그림 속 화면 · 도는 벽시계 · 알림 */
 .mbox { position: absolute; left: 0; right: 0; top: calc(var(--p) * 24); display: flex; flex-direction: column; align-items: center; gap: calc(var(--p) * 8); }
+/* 방 안의 벽시계를 비추는 컷: 글을 아래로 내려 벽시계를 가리지 않는다 */
+.story.low .mbox { top: auto; bottom: calc(var(--band) + var(--p) * 10); }
 .monitor {
   position: relative; min-width: calc(var(--p) * 170); max-width: min(88vw, calc(var(--p) * 330));
   padding: calc(var(--p) * 14) calc(var(--p) * 10) calc(var(--p) * 7); color: var(--hi);
@@ -89,15 +91,18 @@
   background: var(--ink2);
 }
 
-/* 타이틀 */
-.title { position: fixed; inset: 0; z-index: 10; overflow: hidden; }
+/* 타이틀: 위(왼쪽 칸 · 오른쪽 아래의 기록)와 바닥 글을 나눠 두어 서로 덮지 않는다 */
+.title { position: fixed; inset: 0; z-index: 10; overflow: hidden; display: flex; flex-direction: column; }
 .shade { position: absolute; left: 0; top: 0; max-width: none; }
+.tmain { position: relative; flex: 1; min-height: 0; }
+/* 안쪽 여백은 로고가 왼쪽으로 나오는 만큼과 테두리 그림자의 자리다 (넘치면 스크롤되는 칸이라 밖으로 나간 것은 잘린다) */
 .tcol {
-  position: absolute; left: calc(var(--edge) + var(--p) * 14); top: 50%; transform: translateY(-54%); width: calc(var(--p) * 230); display: flex;
-  flex-direction: column; gap: calc(var(--p) * 6);
+  position: absolute; left: var(--edge); top: 0; bottom: 0; width: calc(var(--p) * 248); padding: calc(var(--p) * 3) calc(var(--p) * 4) calc(var(--p) * 3) calc(var(--p) * 14);
+  display: flex; flex-direction: column; justify-content: safe center; gap: calc(var(--p) * 6); overflow-y: auto;
 }
-.logo { display: flex; flex-direction: column; gap: calc(var(--p) * 1); margin-left: calc(var(--p) * -14); }
-.logo canvas:last-child { margin-left: calc(var(--p) * 41); }
+.tcol > * { flex: none; }
+/* 크기 · 왼쪽 자리는 창 높이에 맞춰 title.ts 가 정한다 */
+.logo { display: flex; flex-direction: column; gap: calc(var(--p) * 1); }
 .tagline { font: var(--fb); color: var(--fg); }
 .req { padding: calc(var(--p) * 6) calc(var(--p) * 8) calc(var(--p) * 8); background: var(--base); --line: var(--s2); box-shadow: var(--frame); }
 .rq1 { display: flex; align-items: center; gap: calc(var(--p) * 4); font: var(--fs); color: var(--sub1); }
@@ -142,9 +147,10 @@
 }
 .tstatus { font: var(--fb); color: var(--yellow); }
 .tside {
-  position: absolute; right: calc(var(--edge) + var(--p) * 2); bottom: calc(var(--p) * 30); display: flex; flex-direction: column; align-items: flex-end;
-  gap: calc(var(--p) * 3); font: var(--fs); color: var(--sub1); text-align: right;
+  position: absolute; left: calc(var(--edge) + var(--p) * 254); right: calc(var(--edge) + var(--p) * 2); bottom: calc(var(--p) * 10); display: flex;
+  flex-direction: column; align-items: flex-end; gap: calc(var(--p) * 3); font: var(--fs); color: var(--sub1); text-align: right; pointer-events: none;
 }
+.tside .bt { pointer-events: auto; margin: var(--p); }
 .tside > p { padding: calc(var(--p) * 1) calc(var(--p) * 4); background: rgba(11, 11, 18, 0.82); }
 .bestbox {
   display: flex; align-items: center; gap: calc(var(--p) * 6); padding: calc(var(--p) * 4) calc(var(--p) * 7); text-align: left; background: rgba(11, 11, 18, 0.88);
@@ -159,7 +165,7 @@
 .offline .lamp, .failed .lamp { background: var(--red); }
 .waking .lamp, .checking .lamp { animation: blink 0.8s steps(1) infinite; }
 .tfoot {
-  position: absolute; left: 0; right: 0; bottom: 0; padding: calc(var(--p) * 3) calc(var(--edge) + var(--p) * 14); display: flex; justify-content: space-between;
+  position: relative; flex: none; padding: calc(var(--p) * 3) calc(var(--edge) + var(--p) * 14); display: flex; justify-content: space-between;
   flex-wrap: wrap; column-gap: calc(var(--p) * 10); font: var(--fs); color: var(--sub); background: var(--ink2);
 }
 
@@ -174,6 +180,7 @@
   position: relative; flex: 1; max-width: calc(var(--p) * 470); padding: calc(var(--p) * 12) calc(var(--p) * 16); overflow-y: auto; color: #2a2333;
   background: #e9e4d6; --line: #b9b0a0; box-shadow: var(--frame), calc(var(--p) * 4) calc(var(--p) * 5) 0 calc(var(--p) * 1) var(--ink2); font: var(--fr);
 }
+.paper:focus-visible { outline: none; }
 .paper h1 {
   font: var(--fl); padding-bottom: calc(var(--p) * 4); margin-bottom: calc(var(--p) * 6); box-shadow: 0 var(--p) 0 #2a2333, 0 calc(var(--p) * 3) 0 #2a2333;
   background-clip: padding-box;
@@ -215,8 +222,14 @@
 .vbtns { display: flex; flex-direction: column; gap: calc(var(--p) * 5); margin-top: calc(var(--p) * 6); }
 @media (max-width: 1100px) { .paper .cols { grid-template-columns: 1fr; } .stamps { position: static; margin: calc(var(--p) * 4) 0; } .rail { width: calc(var(--p) * 120); } .bigtime { font: var(--fl); } }
 
-/* 서버를 기다림 */
+/* 3D 화면을 켤 수 없음 */
+#nogl {
+  position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px;
+  text-align: center; background: var(--ink);
+}
+#nogl h1 { font: var(--fl); color: var(--green); }
 
+/* 서버를 기다림 */
 .waiting { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: var(--ink2); }
 .wbox { width: min(86vw, calc(var(--p) * 260)); display: flex; flex-direction: column; gap: calc(var(--p) * 6); font: var(--fb); }
 .wbox .cmd { color: var(--green); }

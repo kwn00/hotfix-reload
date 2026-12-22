@@ -15,7 +15,10 @@ export class Dialog {
     }
     this.root.append(bar, this.body, el('div.dfoot', cap('↑↓'), el('span', '고르기'), cap('Enter'), el('span', '확인'), cap('Esc'), el('span', o.hint ?? '닫기')));
     this.root.addEventListener('close', () => { this.root.remove(); this.onClose?.(); });
-    this.root.addEventListener('keydown', e => { e.stopPropagation(); if (e.code === 'Escape') beep.play('back'); else arrows(this.body, e, () => beep.play('move')); });
+    this.root.addEventListener('keydown', e => {
+      e.stopPropagation(); if (e.repeat && (e.code === 'Enter' || e.code === 'Escape')) { e.preventDefault(); return; } // 창을 연 키를 계속 누르고 있는 것은 고른 것이 아니다
+      if (e.code === 'Escape') beep.play('back'); else arrows(this.body, e, () => beep.play('move'));
+    });
     // 창 바깥(어두운 곳)을 누르면 닫는다
     this.root.addEventListener(
       'mousedown',

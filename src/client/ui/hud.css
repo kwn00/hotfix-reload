@@ -67,7 +67,12 @@
 .bossbar { position: absolute; left: 50%; top: calc(var(--p) * 38); width: calc(var(--p) * 220); max-width: 46vw; margin-left: calc(var(--p) * -110); }
 @media (max-width: 960px) { .bossbar { left: 27vw; margin-left: 0; } }
 .bhead { display: flex; justify-content: space-between; align-items: baseline; padding: 0 var(--p) calc(var(--p) * 1); }
-.bname { font: var(--fl); color: var(--hi); text-shadow: var(--p) var(--p) 0 var(--ink2), calc(var(--p) * -1) 0 0 var(--ink2); }
+/* 여덟 방향으로 두른다: 밝은 달 앞을 지나도 읽힌다 */
+.bname {
+  font: var(--fl); color: var(--hi); --m: calc(var(--p) * -1);
+  text-shadow: var(--p) var(--p) 0 var(--ink2), var(--m) var(--p) 0 var(--ink2), var(--p) var(--m) 0 var(--ink2), var(--m) var(--m) 0 var(--ink2), var(--p) 0 0 var(--ink2),
+    var(--m) 0 0 var(--ink2), 0 var(--p) 0 var(--ink2), 0 var(--m) 0 var(--ink2);
+}
 .bstate { font: var(--fs); color: var(--sub1); background: var(--ink2); padding: 0 calc(var(--p) * 3); }
 .bar { position: relative; height: calc(var(--p) * 7); background: var(--ink2); box-shadow: 0 0 0 var(--p) var(--redd), 0 0 0 calc(var(--p) * 2) var(--ink2); }
 .bar .lag { position: absolute; left: 0; top: 0; height: 100%; background: var(--hi); }
@@ -90,6 +95,8 @@
 }
 .hint.warn { --line: var(--yellow); }
 .hint.danger { --line: var(--red); }
+/* 바로 지금 누를 때: 키를 노랗게 밝힌다 (깜빡이지 않는다) */
+.hint.now .key, .practice.now .pkeys .key { background: var(--yellow); }
 @keyframes rise { from { margin-bottom: calc(var(--p) * -6); } }
 
 /* 쓰러짐 */
@@ -115,6 +122,7 @@
   content: ''; position: absolute; left: 50%; bottom: calc(var(--p) * -4); width: calc(var(--p) * 4); height: calc(var(--p) * 2); margin-left: calc(var(--p) * -2);
   background: var(--line); box-shadow: 0 var(--p) 0 calc(var(--p) * -1) var(--line);
 }
+.prompt.side::after { display: none; }
 .prompt canvas { display: none; margin-right: calc(var(--p) * 3); }
 .prompt.locked { --line: var(--red); color: var(--red); }
 .prompt.locked .key { display: none; }
@@ -122,6 +130,18 @@
 .tag { flex-direction: column; align-items: flex-start; --line: var(--red); animation: open 0.14s steps(3); }
 .tag b { font: var(--fb); color: var(--red); }
 .tag span { font: var(--fs); color: var(--fg); }
+/* 울리는 경보기의 남은 초 */
+.ring {
+  display: flex; align-items: center; gap: calc(var(--p) * 3); padding: calc(var(--p) * 1) calc(var(--p) * 4); font: var(--fs); color: var(--hi); background: var(--ink);
+  --line: var(--red); box-shadow: var(--frame); white-space: nowrap;
+}
+.ring b { font: var(--fl); color: var(--red); min-width: calc(var(--p) * 8); text-align: center; }
+.rbar { width: calc(var(--p) * 36); height: calc(var(--p) * 5); background: var(--s0); }
+.rbar i { display: block; height: 100%; background: var(--red); }
+.ring canvas { display: none; }
+.ring.off canvas { display: block; }
+.ring.off.left canvas { transform: scaleX(-1); }
+.ring.off:not(.left) canvas { order: 1; }
 .edge { animation: blink 0.5s steps(1) infinite; }
 .edge.left canvas { transform: scaleX(-1); }
 .edge.soon { animation-duration: 0.16s; }

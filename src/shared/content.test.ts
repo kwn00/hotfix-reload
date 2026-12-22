@@ -1,7 +1,7 @@
 // 0.5 컨텐츠: 새 적 · 보스 · 방 장치 테스트 (시험용 방을 직접 만들어 쓴다)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newGame, step, IDLE, TICK, makeEnemy, ENEMY, recordTime, bossOf, type State, type Input } from './game.ts';
+import { newGame, enterRoom, step, IDLE, TICK, makeEnemy, ENEMY, recordTime, bossOf, type State, type Input } from './game.ts';
 import { parseRoom, type RoomDef, T_GLASS, TILE } from './level.ts';
 
 /** 바닥만 있는 34칸 방. f 로 글자를 찍는다 */
@@ -231,6 +231,12 @@ test('머지 지옥: 버그를 3마리까지 부르고, 졸개는 처치 수에 
   b.hp = 1; b.alert = 99;
   run(s, { aim: Math.atan2(b.y - 40 - g.y, b.x - g.x), fire: true }); run(s, {}, 10);
   if (b.hp <= 0) assert.equal(s.enemies.filter(e => e.summoned).length, 0, '보스가 쓰러지면 졸개도 사라짐');
+});
+
+test('방 4의 머지 지옥: 나를 본 지 2초쯤 뒤 첫 버그를 부르고, 그 뒤로는 6.5초마다 부른다', () => {
+  const s = newGame(1); enterRoom(s, 4); const b = bossOf(s)!; s.p.x = b.x - 200; const at: number[] = [];
+  for (let i = 1; i <= 30 * 16; i++) { s.p.invuln = 9; run(s); if (s.events.includes('summon')) at.push(i * TICK); }
+  assert.equal(at.length, 3, at.join()); assert.ok(Math.abs(at[0] - 2) < 0.2, String(at[0])); for (const i of [1, 2]) assert.ok(Math.abs(at[i] - at[i - 1] - 6.5) < 0.1, at.join());
 });
 
 test('월요일 아침: 순간이동 자리를 옮겨 다니고, 사라지는 동안은 맞지 않으며, 절반 아래면 드론을 부른다', () => {

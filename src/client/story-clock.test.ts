@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ClockMarks, coffee, dateText, elapsed, fill, jumpText, realShort, realTime, restartPercent, rewindText, valuesOf, wallClock } from './story/clock.ts';
+import { ClockMarks, coffee, dateText, elapsed, fill, jumpText, realShort, realTime, restartPercent, rewindText, valuesOf, wallAfter, wallClock } from './story/clock.ts';
 
 const M = 60_000;
 test('진짜 시각: 금 23:47 + 스톱워치. 자정을 넘기면 토요일', () => {
@@ -40,4 +40,6 @@ test('재시작 표시와 장면 속 시계', () => {
   assert.deepEqual([9, 10, 11, 12, 13, 14].map(restartPercent), [null, 12, 40, 71, 98, 99]);
   assert.equal(rewindText(700_000, 0), '월 06:59'); assert.equal(rewindText(700_000, 1), '금 23:58'); assert.equal(jumpText(4, 240_000, 0), '금 23:51');
   assert.equal(jumpText(4, 240_000, 1), '토 03:12'); assert.equal(jumpText(9, 0, 1), '월 06:58');
+  assert.equal(jumpText(9, 541_000, 0), '토 03:12'); assert.equal(jumpText(9, 541_000, 0, 262_000), '토 03:16'); // 2막에 들어선 때를 알면 방에서 보던 시각부터 돈다
+  assert.deepEqual([4, 9, 5].map(wallAfter), ['토 03:12', '월 06:58', null]);
 });

@@ -31,7 +31,7 @@ export function openSettings(s: Settings, apply: (s: Settings, k: keyof Settings
     choice('calm', '번쩍임 줄이기', onoff), choice('motion', '움직임 줄이기', [['system', '기기 설정'], ['on', '켬'], ['off', '끔']]),
     choice('cross', '조준점', [[1, '작게'], [2, '보통'], [3, '크게']]),
     el('h3', '놀이'), choice('story', '이야기', [[true, '켬'], [false, '끔']], '채팅 · 쪽지 · 장면'), choice('hints', '도움말', [['full', '자세히'], ['short', '막혔을 때만'], ['off', '끔']]),
-    choice('crouch', '숙이기 (S)', hold), choice('slow', '집중 (Shift)', hold),
+    choice('crouch', '숙이기 (S)', hold), choice('slow', '집중 (Shift · C)', hold),
   );
   const b = el('div.btns', button('처음 값으로', () => { Object.assign(s, DEFAULTS); redraw.forEach(f => f()); apply(s, 'v'); }), button('닫기', () => d.close(), 'go'));
   b.dataset.row = '1'; d.body.append(b); d.open(); return d;

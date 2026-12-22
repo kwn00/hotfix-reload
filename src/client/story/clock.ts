@@ -75,5 +75,7 @@ export const restartPercent = (room: number): number | null => [12, 40, 71, 98, 
 /** 결말에서 벽시계가 거꾸로 돌아 진짜 시각에 선다 (k: 0 → 1) */
 export const rewindText = (record: number, k: number) => short(k >= 1 ? START + minutes(record) : roll(MON + 1, START + minutes(record), Math.max(0, k)));
 /** 막 사이에서 벽시계가 뛰는 모습 (k: 0 → 1) */
-export const jumpText = (room: number, record: number,
-  k: number) => (room === 9 ? short(k >= 1 ? MON : roll(SAT, MON, Math.max(0, k))) : short(k >= 1 ? SAT : roll(START + minutes(record), SAT, Math.max(0, k))));
+export const jumpText = (room: number, record: number, k: number, act2At = record) => (room === 9
+  ? short(k >= 1 ? MON : roll(SAT + minutes(record - act2At), MON, Math.max(0, k))) : short(k >= 1 ? SAT : roll(START + minutes(record), SAT, Math.max(0, k))));
+/** 막 사이의 장면에서 그 방의 뒷벽 시계에 보일 글자: 보스가 쓰러진 뒤의 시각 */
+export const wallAfter = (room: number): string | null => (room === 4 ? short(SAT) : room === 9 ? short(MON) : null);

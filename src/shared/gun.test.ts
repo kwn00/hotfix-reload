@@ -26,10 +26,10 @@ test('9발 쏘면 탄이 떨어지고 슬라이드가 뒤로 멈춘다 (그 뒤�
 test('장전 순서: 빼기(바닥) → 쥐기 → 꽂기 → 당기기', () => {
   const g = newGun();
   for (let i = 0; i < MAG_SIZE + 1; i++) { ready(g); fire(g, NOJAM); }
-  ready(g); assert.equal(insert(g), 'no-mag', '손에 탄창이 없으면 못 꽂는다');
+  ready(g); assert.equal(insert(g), 'mag-in', '꽂힌 탄창을 빼지 않으면 못 꽂는다');
   ready(g); assert.equal(eject(g), 'eject');
   assert.equal(g.dropped, 0, '빈 탄창이 바닥에 떨어진다');
-  ready(g); assert.equal(insert(g), 'no-mag');
+  ready(g); assert.equal(insert(g), 'no-grip', '손에 탄창이 없으면 못 꽂는다'); assert.equal(eject(g), 'no-mag', '뺄 탄창이 없다');
   ready(g); assert.equal(grab(g, 0), 'grab');
   assert.equal(g.grip, MAG_SIZE); assert.equal(g.slots[0], null);
   ready(g); assert.equal(insert(g), 'insert');
@@ -94,6 +94,12 @@ test('걸리면 못 쏘고, 슬라이드를 당기면 걸린 탄을 버리고 �
   ready(g); assert.equal(rack(g), 'unjam');
   assert.equal(totalRounds(g), before - 1);
   ready(g); assert.equal(fire(g, NOJAM), 'fire');
+});
+
+test('순서를 틀리면 까닭을 가려서 알리고, 총은 그대로다: 꽂힌 채 또 꽂기 · 빈손으로 꽂기 · 빈손으로 넣기', () => {
+  const g = newGun(); grab(g, 0); ready(g); const was = JSON.stringify(g);
+  assert.equal(insert(g), 'mag-in', '쥐었지만 총에 이미 꽂혀 있다'); assert.equal(JSON.stringify(g), was, '손도 총도 그대로다');
+  stow(g); ready(g); const now = JSON.stringify(g); assert.equal(stow(g), 'no-grip'); assert.equal(insert(g), 'mag-in'); assert.equal(JSON.stringify(g), now);
 });
 
 test('동작 중에는 다른 동작을 못 한다', () => {

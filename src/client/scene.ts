@@ -8,7 +8,7 @@ import { Engine, type Quality } from './gfx/engine.ts';
 import { ADD, G, actorMaterial, type ActorMaterial } from './gfx/materials.ts';
 import { makeCoffee, makeMagazine, makeSiren } from './gfx/items.ts';
 import { Fx } from './gfx/fx.ts';
-import { Aim } from './gfx/aim.ts';
+import { Aim, aimSample } from './gfx/aim.ts';
 import { buildRoom, type BuiltRoom } from './gfx/room/shell.ts';
 import { dressOf } from './gfx/room/dress.ts';
 import { makeFoe, makePlayer } from './gfx/chars/index.ts';
@@ -17,8 +17,6 @@ import { damp } from './gfx/chars/pose.ts';
 import { P as PX, ROWS, snap } from './gfx/pixel.ts';
 import { cityClock, monday } from './gfx/room/sky.ts';
 
-/** 시야선 밖의 적: 점무늬로 이만큼만 남기고 신호처럼 보인다 */
-const GHOST = 0.62;
 /** 조준선 최대 길이: 가장 멀리 보는 적의 거리보다 조금 길게 */
 const RAY_MAX = Math.max(...Object.values(ENEMY).map(d => d.range)) + 60;
 /** 쓰러져 흩어지는 시간(초) */
@@ -40,9 +38,13 @@ export class Scene3D {
   readonly camera = new THREE.PerspectiveCamera(38, 1, 10, 6000);
   readonly engine: Engine;
   private dyn = new THREE.Group();
+  /** 조준선은 모두 여기에 (바닥에 비치지 않게 한 번에 숨긴다) */
+  private aims = new THREE.Group();
   readonly fx = new Fx();
   private room: RoomMsg | null = null;
   private built: BuiltRoom | null = null;
+  /** 바닥 반사에서 숨길 것 */
+  private hide: THREE.Object3D[] = [];
   private tiles = new Uint8Array(0);
   private player: CharModel = makePlayer();
   private pf: CharFrame = { ...IDLE_FRAME };
@@ -63,11 +65,13 @@ export class Scene3D {
   shot: { x: number; y?: number; zoom: number; cut?: boolean } | null = null;
   private zoom = 1;
   private broken = new Set<number>();
+  /** 버리지 않는 조준선 하나: 적이 처음 겨누는 순간에 셰이더를 새로 만들지 않게 붙들어 둔다 */
+  private aimSample = aimSample();
   private bulletMesh: THREE.InstancedMesh; private enemyMesh: THREE.InstancedMesh;
   private magGeo = makeMagazine(); private cupGeo = makeCoffee(); private sirenGeo = makeSiren(); private propMat: ActorMaterial = actorMaterial('#f9e2af'); private propDim: ActorMaterial = actorMaterial('#f9e2af');
   private props = new Map<string, { m: THREE.Mesh; fade: number; ring: THREE.Mesh }>();
   private sirens = new Map<string, { m: THREE.Mesh; lamp: THREE.Mesh; mat: THREE.MeshBasicMaterial }>();
-  private ringGeo = new THREE.PlaneGeometry(1, 1);
+  private ringGeo = new THREE.PlaneGeometry(1, 1); private lampGeo = new THREE.SphereGeometry(5.4, 14, 10);
   private dotTex = softDot();
 
   constructor(canvas: HTMLCanvasElement) {
@@ -76,38 +80,52 @@ export class Scene3D {
     this.scene.background = new THREE.Color(0x05060b);
     const k = this.key; k.castShadow = true; k.shadow.mapSize.set(2048, 2048); k.shadow.bias = -0.0006; k.shadow.normalBias = 1.2; k.shadow.radius = 3;
     const sc = k.shadow.camera; sc.left = -620; sc.right = 620; sc.top = 330; sc.bottom = -330; sc.near = 50; sc.far = 1300;
-    this.scene.add(k, k.target, new THREE.HemisphereLight(0xb4c4ff, 0x2a2438, 0.22), this.dyn, this.fx.group);
+    this.scene.add(k, k.target, new THREE.HemisphereLight(0xb4c4ff, 0x2a2438, 0.22), this.dyn, this.aims, this.fx.group);
     for (let i = 0; i < 3; i++) { const l = new THREE.PointLight(0xffd27a, 0, 380, 1.3); this.flashes.push(l); this.dyn.add(l); }
     this.dyn.add(this.alarmLight, this.player.root);
-    this.propDim.u.uGhost.value = 0.65; this.propDim.u.uFade.value = 0.7;
+    this.propDim.u.uGhost.value = 0.8;
     const bg = new THREE.BoxGeometry(1, 1, 1);
     this.bulletMesh = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 6.2, 3.2) }), 40);
     this.enemyMesh = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ color: 0xffffff }), 120);
     for (const m of [this.bulletMesh, this.enemyMesh]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; this.dyn.add(m); }
+    this.enemyMesh.setColorAt(0, this.col.set(0xffffff)); // 색 칸을 미리 만든다 (첫 적 탄에서 셰이더를 다시 만들지 않게)
   }
 
   setQuality(q: Quality) {
     this.engine.setQuality(q); this.fx.density = this.engine.tier.dust;
     const s = this.engine.tier.shadow; this.key.castShadow = s > 0;
     if (s) { this.key.shadow.mapSize.set(s, s); this.key.shadow.map?.dispose(); this.key.shadow.map = null; }
+    // 싸우다가 처음 쓰는 순간에 셰이더를 만들지 않게
+    if (!this.lost) for (const o of [this.aimSample, this.fx.group]) this.engine.renderer.compile(o, this.camera, this.scene);
   }
   resize(w: number, h: number) { this.engine.resize(w, h); }
+  /** 그래픽 장치가 끊겨 화면이 멈춰 있다 (main.ts 가 판을 멈출 때 본다) */
+  get lost() { return this.engine.lost; }
 
   // ---------- 방 ----------
   setRoom(r: RoomMsg) {
     this.room = r; this.tiles = Uint8Array.from(r.tiles, c => Number(c));
-    for (const a of this.actors.values()) this.drop(a);
-    this.actors.clear(); this.broken.clear();
-    for (const p of this.props.values()) this.dyn.remove(p.m, p.ring); this.props.clear();
+    this.forget(); this.broken.clear();
     for (const s of this.sirens.values()) { this.dyn.remove(s.m, s.lamp); s.mat.dispose(); } this.sirens.clear();
     if (this.built) { this.scene.remove(this.built.group); this.built.dispose(); }
-    const d = dressOf(r.room), b = buildRoom(r, d), m = d.mood; this.built = b; this.scene.add(b.group);
+    const d = dressOf(r.room), b = buildRoom(r, d), m = d.mood; this.built = b; this.scene.add(b.group); this.hide = [...b.hide, this.aims];
     this.lit = r.dark ? 0 : 1;
     (this.scene.fog as THREE.Fog).color.set(m.fog); (this.scene.background as THREE.Color).set(m.fog).multiplyScalar(0.35);
     this.key.color.set(m.key);
     const g = this.engine.u; g.uExposure.value = m.exposure; g.uLift.value.set(...m.lift); g.uGain.value.set(...m.gain); g.uSat.value = m.sat;
     this.fx.setRoom(m, r.w * TILE, r.h * TILE, b.floorY, { tiles: this.tiles, w: r.w, theme: r.theme, lamps: r.decor.filter(q => q.kind === 'lamp').map(q => q.x) });
-    this.camInit = false; this.last.init = false; monday.value = 1; this.roomT = 0;
+    monday.value = 1;
+  }
+  /** 지금까지 그리던 적 · 줍는 것을 효과 없이 치운다. 주인공과 카메라는 다음 프레임에 새 자리에 바로 서고, 0.4초 동안 나오는 적은 빛기둥 없이 선다 */
+  private forget() {
+    for (const a of this.actors.values()) this.drop(a); this.actors.clear();
+    for (const p of this.props.values()) { this.dyn.remove(p.m, p.ring); (p.ring.material as THREE.Material).dispose(); } this.props.clear();
+    this.camInit = false; this.last.init = false; this.roomT = 0; this.shake = 0; this.kick.set(0, 0); this.hurt = 0;
+  }
+  /** 되살아났다: 같은 방을 처음부터 다시 한다. 지난번의 적이 터지거나 새 적이 빛기둥에서 나오지 않는다 (주인공의 조각은 시작 자리에서 모인다) */
+  restart() {
+    this.forget(); this.fx.clear(); this.stride = 0; this.alarmLight.intensity = 0; for (const l of this.flashes) l.intensity = 0;
+    for (const i of this.broken) { const g = this.built?.glass.get(i); if (g) g.visible = true; } this.broken.clear();
   }
   /** 옥상 전광판의 진짜 시각 (다섯 글자까지) */
   cityClock(text: string) { cityClock(text); }
@@ -119,7 +137,7 @@ export class Scene3D {
   aimPoint(sx: number, sy: number, w: number, h: number) { const q = this.screenToWorld(sx, sy, w, h); return { x: q.x - this.off.x, y: q.y + this.off.y }; }
   /** 이번 프레임에 흔들림으로 밀린 만큼 (y 위) */
   private off = new THREE.Vector2();
-  /** 번쩍임 줄이기: 경보등 · 다쳤을 때의 깜빡임을 천천히 밝아지는 빛으로 바꾼다 (설정) */
+  /** 번쩍임 줄이기 (설정): 경보등 · 다쳤을 때 · 조준선은 깜빡이지 않고, 총구 불빛 · 붉은 화면 · 보스의 마지막은 약하게 */
   calm = false;
   /** 시뮬레이션 좌표 → 화면 좌표(CSS px). 말풍선 · 표시를 붙일 때 */
   worldToScreen(x: number, y: number, w: number, h: number) { const q = this.engine.toScreen(x, -y); return { x: q.u * w, y: q.v * h }; }
@@ -127,6 +145,7 @@ export class Scene3D {
   // ---------- 매 프레임 ----------
   draw(prev: SnapMsg | null, s: SnapMsg, t: number, aim: number, dt: number, now: number) {
     if (!this.room || !this.built) return;
+    if (prev?.dead && !s.dead) prev = null; // 막 되살아났다: 쓰러진 자리와 잇지 않는다
     const b = this.built, mood = b.dress.mood, lerp = (a: number, c: number) => a + (c - a) * t, pp = prev ?? s;
     const gdt = dt * (s.slowmo ? SLOWMO.world : 1), pdt = dt * (s.slowmo ? SLOWMO.player : 1);
     this.time += gdt; this.roomT += gdt; G.uTime.value = this.time;
@@ -168,28 +187,29 @@ export class Scene3D {
 
     // 총구 화염 · 맞은 자리
     for (const q of s.flashes) {
-      const l = this.flashes.find(x => x.intensity < 6) ?? this.flashes[0]; l.color.setHex(q.enemy ? 0xff7a4a : 0xffcf80); l.intensity = q.enemy ? 420 : 900;
+      const l = this.flashes.find(x => x.intensity < 6) ?? this.flashes[0]; l.color.setHex(q.enemy ? 0xff7a4a : 0xffcf80); l.intensity = (q.enemy ? 420 : 900) * (this.calm ? 0.33 : 1);
       if (q.enemy) { const a = this.nearest(q.x, q.y); const at = (a ? a.m.muzzle(this.tmp) : this.tmp.set(q.x, -q.y, 0)).setZ(0); if (a) a.f.fired = true; l.position.copy(at).setZ(at.z + 22); this.fx.muzzle(at.x, at.y, at.z, a ? a.f.aim ?? a.aim : 0, true); }
       else { const at = P.muzzle(this.tmp).setZ(0); l.position.copy(at).setZ(at.z + 22); this.fx.muzzle(at.x, at.y, at.z, aim, false); this.fx.casing(at.x - Math.cos(aim) * 7, at.y + Math.sin(aim) * 7 + 2, 2, f.face); this.kick.set(-Math.cos(aim) * 5, Math.sin(aim) * 5); this.shake = Math.max(this.shake, 2.4); }
     }
     for (const i of s.impacts) {
       const near = this.nearest(i.x, i.y), a = Math.atan2(py - 36 - i.y, px - i.x);
       const kind = ev.includes('ricochet') && near ? 'armor' : near && Math.abs(near.x - i.x) < 40 ? 'body' : this.glassNear(i.x, i.y) ? 'glass' : 'wall';
-      this.fx.impact(i.x, -i.y, 2, Math.cos(a), -Math.sin(a), kind, near ? HUE[near.kind] : undefined);
+      const foe = prev?.bullets.some(q => q.enemy && passes(q, i.x, i.y)) ?? false;
+      this.fx.impact(i.x, -i.y, 2, Math.cos(a), -Math.sin(a), kind, near ? HUE[near.kind] : undefined, !foe);
     }
-    if (f.hurt) { this.fx.impact(px, -py + 34, 2, -this.deadDir, 0, 'body', '#89b4fa'); this.shake = 11; this.hurt = 1; }
+    if (f.hurt) { this.fx.impact(px, -py + 34, 2, -this.deadDir, 0, 'body', '#89b4fa'); this.shake = 11; this.hurt = this.calm ? 0.35 : 1; }
     if (ev.includes('boss-down')) this.shake = 18;
     for (const l of this.flashes) l.intensity *= Math.pow(1e-12, gdt);
     this.hurt = Math.max(s.p.hp <= 1 && !s.dead ? 0.16 + 0.05 * Math.sin(now / 320) : 0, this.hurt - dt * 1.8);
 
     // 월요일 아침이 데려온 아침놀은 돌려보내면 꺼진다
     monday.value = damp(monday.value, s.boss ? 1 : 0, 1.2, dt);
-    this.fx.slow = this.slow; this.fx.update(gdt, this.time, this.lit, this.camLook);
+    this.fx.slow = this.slow; this.fx.calm = this.calm; this.fx.update(gdt, this.time, this.lit, this.camLook);
     this.slow += ((s.slowmo ? 1 : 0) - this.slow) * Math.min(1, dt * 7);
     this.moveCamera(px, py, aim, dt, mood.keyPower);
     const g = this.engine.u; g.uSlow.value = this.slow; g.uHurt.value = this.hurt;
     this.engine.bloom = 0.5 + 0.3 * this.slow;
-    this.engine.render(mood.reflect > 0 ? { y: b.floorY, k: mood.reflect, hide: b.hide } : null);
+    this.engine.render(mood.reflect > 0 ? { y: b.floorY, k: mood.reflect, hide: this.hide } : null);
   }
   private stride = 0; private deadT = 0; private gather = 0; private deadDir: 1 | -1 = -1;
 
@@ -213,11 +233,12 @@ export class Scene3D {
       a.m.update(f, gdt, this.time); f.fired = false;
       a.seen = damp(a.seen, e.seen ? 1 : 0, 12, dt); a.spawn = Math.min(1, a.spawn + dt * 3); a.flash = Math.max(0, a.flash - dt * 7);
       const u = a.m.mat.u, vis = a.seen > 0.99 ? 1 : a.seen;
-      u.uGhost.value = 1 - vis; u.uFade.value = Math.min(a.spawn, GHOST + (1 - GHOST) * vis) * e.fade; u.uDissolve.value = e.fade < 1 ? 0.75 * (1 - e.fade) : 0; u.uFlash.value.set(1, 1, 1, a.flash * 0.85);
+      u.uGhost.value = 1 - vis; u.uFade.value = a.spawn * e.fade; // 시야선 밖이면 흐리게 (materials.ts)
+      u.uDissolve.value = e.fade < 1 ? 0.75 * (1 - e.fade) : 0; u.uFlash.value.set(1, 1, 1, a.flash * 0.85);
       (a.m.root.children[0] as THREE.Mesh).castShadow = vis > 0.6;
       b.baker.probe(x, -y + d.h * 0.5, 0, this.lit, u.uCube.value); u.uRim.value.set(mood.rim).multiplyScalar(mood.rimPower * (0.45 + 0.55 * this.lit));
       if (e.aim === null) a.laser.group.visible = false;
-      else { const from = a.m.muzzle(this.tmp).setZ(0); a.laser.update(from, e.aim, e.wind, vis, now, q => this.rayLen(from.x, -from.y, q)); }
+      else { const from = a.m.muzzle(this.tmp).setZ(0); a.laser.update(from, e.aim, e.wind, vis, now, this.calm, q => this.rayLen(from.x, -from.y, q)); }
     }
     for (const [id, a] of this.actors) if (!seen.has(id)) {
       const D = DIE_TIME[a.kind] ?? DIE;
@@ -231,10 +252,10 @@ export class Scene3D {
   private spawn(e: EnemyView): Actor {
     const m = makeFoe(e.kind); m.mat.u.uEdge.value.set(HUE[e.kind] ?? '#89dceb');
     const laser = new Aim(ENEMY[e.kind]);
-    this.dyn.add(m.root, laser.group);
+    this.dyn.add(m.root); this.aims.add(laser.group);
     return { m, kind: e.kind, id: e.id, f: { ...IDLE_FRAME, face: e.dir }, x: e.x, y: e.y, vx: 0, vy: 0, seen: e.seen ? 1 : 0, hp: e.hp, laser, dying: 0, dir: 1, flash: 0, spawn: 0, aim: e.dir > 0 ? 0 : Math.PI };
   }
-  private drop(a: Actor) { this.dyn.remove(a.m.root, a.laser.group); a.laser.dispose(); a.m.dispose(); }
+  private drop(a: Actor) { this.dyn.remove(a.m.root); this.aims.remove(a.laser.group); a.laser.dispose(); a.m.dispose(); }
 
   private drawBullets(s: SnapMsg, t: number) {
     const ahead = t * TICK * (s.slowmo ? SLOWMO.world : 1); let n = 0, k = 0;
@@ -261,7 +282,7 @@ export class Scene3D {
     let ring = false; const keep = new Set<string>();
     for (const a of s.sirens) {
       const key = `${a.x},${a.y}`; keep.add(key); let v = this.sirens.get(key);
-      if (!v) { const mat = new THREE.MeshBasicMaterial(), m = new THREE.Mesh(this.sirenGeo, this.propMat), lamp = new THREE.Mesh(new THREE.SphereGeometry(5.4, 14, 10), mat); m.position.set(a.x, -a.y, 0); lamp.position.set(a.x, -a.y + 1, 0); v = { m, lamp, mat }; this.sirens.set(key, v); this.dyn.add(m, lamp); }
+      if (!v) { const mat = new THREE.MeshBasicMaterial(), m = new THREE.Mesh(this.sirenGeo, this.propMat), lamp = new THREE.Mesh(this.lampGeo, mat); m.position.set(a.x, -a.y, 0); lamp.position.set(a.x, -a.y + 1, 0); v = { m, lamp, mat }; this.sirens.set(key, v); this.dyn.add(m, lamp); }
       const on = a.alive && a.t >= 0, blink = on && (this.calm || Math.floor(now / 240) % 2 === 0); // 1초에 두 번 남짓 (더 빠르면 눈이 아프다)
       v.mat.color.setRGB(1, 0.12, 0.2).multiplyScalar(!a.alive ? 0.04 : on ? (blink ? 9 : 1.2) : 0.9);
       if (on) { ring = true; this.fx.siren(a.x, -a.y); this.alarmLight.position.set(a.x + Math.cos(now / 160) * 40, -a.y, 50); this.alarmLight.intensity = this.calm ? 200 + 60 * Math.sin(now / 500) : blink ? 520 : 120; }
@@ -312,6 +333,11 @@ export class Scene3D {
   }
 }
 
+/** 이 탄이 한 틱 동안 날아갈 길이 그 자리를 지나는가 */
+function passes(q: SnapMsg['bullets'][number], x: number, y: number) {
+  const dx = q.vx * TICK, dy = q.vy * TICK, k = Math.max(0, Math.min(1, ((x - q.x) * dx + (y - q.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(q.x + dx * k - x, q.y + dy * k - y) < 12;
+}
 /** 가운데가 밝고 둥글게 옅어지는 점 */
 function softDot() {
   const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d')!, g = c.createRadialGradient(32, 32, 0, 32, 32, 32);

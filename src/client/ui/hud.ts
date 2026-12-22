@@ -89,18 +89,19 @@ export class Hud {
   }
 
   setHint(h: Hint | null): boolean {
-    const id = h ? `${h.id}|${h.text}|${h.keys.join()}` : ''; if (id === this.hintId) return false; this.hintId = id;
+    cls(this.hint, 'now', !!h?.now); const id = h ? `${h.id}|${h.text}|${h.keys.join()}` : ''; if (id === this.hintId) return false; this.hintId = id;
     show(this.hint, !!h); if (!h) return false;
-    this.hint.className = `hint ${h.tone}`; this.hintKeys.replaceChildren(...h.keys.map(cap)); text(this.hintText, h.text); return true;
+    this.hint.className = `hint ${h.tone}`; this.hintKeys.replaceChildren(...h.keys.map(cap)); text(this.hintText, h.text);
+    cls(this.hint, 'now', !!h.now); return true;
   }
 
   /** 장전 연습: 큰 키 하나씩. 단계가 넘어갔으면 true */
   setPractice(p: Practice | null): boolean {
     show(this.practice, !!p && !p.done); if (!p) { this.pid = ''; return false; }
     this.pips.forEach((e, i) => { const c = i < p.i ? 'done' : i === p.i ? 'now' : ''; if (e.className !== c) e.className = c; });
-    cls(this.practice, 'blink', p.blink); const v = p.view, id = p.step.id + v.keys.join();
+    cls(this.practice, 'blink', p.blink); cls(this.practice, 'now', p.now); const v = p.view, id = p.step.id + v.keys.join(); text(this.ps, v.sub);
     if (id === this.pid) return false; const first = this.pid === ''; this.pid = id;
-    this.pk.replaceChildren(...(v.keys.length ? v.keys.map(cap) : [sprite(ICON.check, 2)])); text(this.pt, v.text); text(this.ps, v.sub);
+    this.pk.replaceChildren(...(v.keys.length ? v.keys.map(cap) : [sprite(ICON.check, 2)])); text(this.pt, v.text);
     this.practice.classList.remove('in'); void this.practice.offsetWidth; this.practice.classList.add('in'); return !first;
   }
 }

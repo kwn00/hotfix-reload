@@ -19,9 +19,9 @@ const TOGETHER: Look = { room: 8, lights: true, set: 'liftopen', cam: { x: 29.4,
 
 const LOOK: Record<string, Look> = {
   // ---------- 프롤로그 ----------
-  'pro.1': { room: 2, lights: false, cam: { x: 19.6, row: 7.9, zoom: 2, to: { x: 19.5, row: 8.1, zoom: 2.8 } }, time: 4.5,
+  'pro.1': { room: 2, lights: false, before: true, cam: { x: 19.6, row: 7.9, zoom: 2, to: { x: 19.5, row: 8.1, zoom: 2.8 } }, time: 4.5,
     cast: [{ id: 'sin', x: 19.45, row: 9.05, pose: 'chair' }] },
-  'pro.2': { room: 2, lights: false, cam: { x: 19.5, row: 8, zoom: 3, to: { x: 19.5, row: 7.9, zoom: 3.6 } }, time: 4,
+  'pro.2': { room: 2, lights: false, before: true, cam: { x: 19.5, row: 8, zoom: 3, to: { x: 19.5, row: 7.9, zoom: 3.6 } }, time: 4,
     cast: [{ id: 'sin', x: 19.45, row: 9.05, pose: 'chair' }] },
   'pro.3': { room: 0, cam: { x: 13, row: 8.4, zoom: 2.1, to: { x: 20.4, row: 8.4, zoom: 2.2 } }, time: 5, cast: [{ id: 'sin', x: 19.6 }] },
   'pro.4': { room: 0, cam: { x: 20.6, row: 8.4, zoom: 2.4, to: { x: 21, row: 8.5, zoom: 3 } }, time: 3.5, cast: [{ id: 'sin', x: 19.6, pose: 'phone' }] },
@@ -56,10 +56,10 @@ function shot(id: string, v: Record<string, string | number> = {}, more: Partial
 export const PROLOGUE: Shot[] = [1, 2, 3, 4, 5, 6, 7].map(n => shot(`pro.${n}`));
 /** 한 번 끝까지 깬 브라우저에서 PROLOGUE 대신 보이는 한 장 */
 export const PROLOGUE_AGAIN: Shot[] = [shot('pro.again')];
-/** 그 방(번호)을 깨고 나갈 때의 장면 (없으면 null). record = 그때의 기록 시간(ms): 장면 속 스톱워치와 벽시계가 쓴다 */
-export function interlude(room: number, record = 0): Shot[] | null {
+/** 그 방(번호)을 깨고 나갈 때의 장면 (없으면 null). record = 그때의 기록 시간(ms): 장면 속 스톱워치와 벽시계가 쓴다. act2At = 2막에 들어선 때 (모르면 벽시계는 03:12 부터 돈다) */
+export function interlude(room: number, record = 0, act2At = record): Shot[] | null {
   if (room !== 4 && room !== 9) return null;
-  const v = valuesOf(record), clock = (k: number) => jumpText(room, record, k);
+  const v = valuesOf(record), clock = (k: number) => jumpText(room, record, k, act2At);
   return room === 4 ? [shot('act1.end.1', v), shot('act1.end.2', v, { clock }), shot('act1.end.3', v)] : [shot('act2.end.1', v, { clock }), shot('act2.end.2', v),
     shot('act2.end.3', v)];
 }

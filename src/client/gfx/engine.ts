@@ -79,8 +79,15 @@ export class Engine {
       vec4 s = texture2D( t, vUv ); vec3 c = s.rgb;
       // 색 틀어짐: 슬로모션 · 다쳤을 때만, 점 하나씩
       float ca = step( 0.5, uSlow ) + step( 0.45, uHurt ); if ( ca > 0.0 ) { c.r = texture2D( t, vUv + vec2( px.x, 0.0 ) ).r; c.b = texture2D( t, vUv - vec2( px.x, 0.0 ) ).b; }
-      // 외곽선: 캐릭터(알파 0) 바로 옆의 바탕 한 점을 어둡게
-      if ( s.a > 0.5 ) { float m = min( min( texture2D( t, vUv + vec2( px.x, 0.0 ) ).a, texture2D( t, vUv - vec2( px.x, 0.0 ) ).a ), min( texture2D( t, vUv + vec2( 0.0, px.y ) ).a, texture2D( t, vUv - vec2( 0.0, px.y ) ).a ) ); if ( m < 0.5 ) c = mix( uLine, c, 0.12 ); }
+      // 외곽선: 캐릭터(알파 0) 바로 옆의 바탕 한 점을 어둡게. 가려진 적(0 과 0.45 사이)은 그 알파에 적힌 신호색으로 (materials.ts 의 hrLine)
+      if ( s.a > 0.5 ) {
+        vec2 X = vec2( px.x, 0.0 ), Y = vec2( 0.0, px.y );
+        float m = min( min( texture2D( t, vUv + X ).a, texture2D( t, vUv - X ).a ), min( texture2D( t, vUv + Y ).a, texture2D( t, vUv - Y ).a ) );
+        if ( m < 0.0004 ) c = mix( uLine, c, 0.12 );
+        else if ( m < 0.48 ) {
+          float n = floor( m * 1140.0 + 0.5 ); vec3 e = vec3( floor( n / 64.0 ), mod( floor( n / 8.0 ), 8.0 ), mod( n, 8.0 ) ) / 7.0; c = mix( e * e * 0.3, c, 0.2 );
+        }
+      }
       c += texture2D( tBloom, vUv ).rgb * uBloom * 0.55;
       c = aces( c * uExposure * 1.45 );
       float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
@@ -111,13 +118,23 @@ export class Engine {
     this.renderer.toneMapping = THREE.NoToneMapping; this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // 밝기 맞춤 · 색 공간은 위의 pixel 에서
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setClearAlpha(1);
-    G.uNoise.value = noiseTexture();
-    const pm = new THREE.PMREMGenerator(this.renderer), es = envScene();
-    scene.environment = pm.fromScene(es, 0.03).texture; pm.dispose();
-    es.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } });
+    this.bake();
+    // 그래픽 장치가 끊겼다가 돌아오면 (절전 · 드라이버 재시작) 그려 만든 그림은 사라져 있다: three 가 되살린 다음에 다시 만든다
+    canvas.addEventListener('webglcontextlost', () => { this.lost = true; });
+    canvas.addEventListener('webglcontextrestored', () => { this.bake(); this.lost = false; });
     this.low = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter });
     this.pix = new THREE.WebGLRenderTarget(8, 8, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, depthBuffer: false });
     camera.matrixAutoUpdate = true;
+  }
+
+  /** 그래픽 장치가 끊겨 있다 (화면이 검다) */
+  lost = false;
+  /** 잡음 무늬와, 반짝이는 것에 비칠 방을 만든다 (끊긴 장치의 것은 이미 사라졌으므로 버리지 않는다) */
+  private bake() {
+    G.uNoise.value = noiseTexture(); if (!this.tier.reflect) G.uRefl.value = G.uNoise.value;
+    const pm = new THREE.PMREMGenerator(this.renderer), es = envScene();
+    this.scene.environment = pm.fromScene(es, 0.03).texture; pm.dispose();
+    es.traverse(o => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } });
   }
 
   setQuality(q: Quality) { this.quality = q; this.tier = TIERS[q]; this.reflRT?.dispose(); this.reflRT = null; this.resize(this.w, this.h); }

@@ -3,8 +3,9 @@
 import * as THREE from 'three';
 import { EYE } from '../gfx/engine.ts';
 import { P } from '../gfx/pixel.ts';
+import { FONT } from '../gfx/room/act2-text.ts';
 
-/** 그림판의 크기(점). 배율 2 로 21:9 화면까지 채운다. FLOOR = 사람이 서는 바닥의 줄 (카메라가 row 8.5 를 볼 때 row 10 의 바닥) */
+/** 그림판의 크기(점). 배율 2 로 16:9 화면을 채운다 (더 넓으면 stage.ts 의 cover 가 그만큼 당긴다). FLOOR = 사람이 서는 바닥의 줄 (카메라가 row 8.5 를 볼 때 row 10 의 바닥) */
 export const MW = 384, MH = 156, FLOOR = MH / 2 + 48;
 type Rgb = readonly [number, number, number];
 const seen = new Map<string, Rgb>();
@@ -72,6 +73,11 @@ export class Paint {
     for (const ch of text) { const g = ROWS5[ch];
     if (g) g.forEach((row, j) => { for (let i = 0; i < 3; i++) if (row & (4 >> i)) this.rect(x + i * s, y + j * s, s, s, c, glow); });
     x += (ch === ':' || ch === '.' ? 3 : 4) * s; } return this; }
+  /** 2막 벽시계의 굵은 글자 (act2-text.ts 의 'B'). cx = 가운데 */
+  big(text: string, cx: number, y: number, s: number, c: string, glow = 1) {
+    const g = [...text].map(ch => FONT.B.g.get(ch)).filter(v => !!v); let x = Math.round(cx - (g.reduce((a, v) => a + v.a * s, 0) - s) / 2);
+    for (const v of g) { v.r.forEach((row, j) => { for (let i = 0; i < 12; i++) if ((row >> i) & 1) this.rect(x + i * s, y + j * s, s, s, c, glow); });
+      x += v.a * s; } return this; }
   /** 글처럼 보이는 줄 */
   scribble(x: number, y: number, w: number, c: string, seed: number, glow = 0) { let i = 0, q = seed * 7 + 3;
     while (i < w) { q = (q * 13 + 7) % 31; const l = Math.min(w - i, 2 + (q % 5)); this.rect(x + i, y, l, 1, c, glow); i += l + 1; } return this; }
@@ -112,10 +118,21 @@ export class Matte {
   dispose() { this.board.dispose(); }
 }
 
+/** 배포하기 전의 1F 사무실: 책상 줄의 모니터와 노트북에 떠 있는 '99%' 를 보통 화면으로 덮는다. [가운데 x, 바닥에서 밑변까지(px), 깊이, 점 너비 · 높이] (자리는 gfx/room/act1-office.ts) */
+const SCREENS = [[262, 44.2, -91.2, 32, 13], [332, 44.2, -91.2, 22, 13], [426, 44.2, -91.2, 22, 13], [496, 44.2, -91.2, 22, 13],
+  [430, 36.3, -39.2, 13, 8], [686, 36.3, -39.2, 13, 8], [942, 36.3, -39.2, 13, 8]] as const;
+export const idleScreens = (): Board[] => SCREENS.map(([x, up, z, w, h], n) => {
+  const p = new Paint(w, h).rect(0, 0, w, h, '#151b3e', 0.3).rect(0, 0, w, 1, '#5a74c8', 0.4), rows = Math.floor((h - 3) / 2); // 쓰다 만 글
+  for (let i = 0; i < rows; i++) { const l = Math.round((w - 6) * (0.55 + ((n * 5 + i * 3) % 5) / 11));
+    p.scribble(2 + (i % 3 ? 2 : 0), 2 + i * 2, l, i % 3 ? '#54679f' : '#8296d4', n * 3 + i, 0.4); }
+  const b = new Board(p, false, z); b.mesh.position.set(x, -352 + up + (h * P * (EYE - z)) / EYE / 2, z); b.update(); return b;
+});
+
 const DAY: Record<string, string> = { 금: 'FRI', 토: 'SAT', 일: 'SUN', 월: 'MON' };
-/** 방 4 · 방 9 의 뒷벽에 그려진 시계의 자리 (밑변 가운데 · 색). 방 그림의 숫자판을 덮는다 */
-const FACE: Record<number, { x: number; up: number; z: number; w: number; h: number; ink: string; dim: string; bg: string }> = {
+/** 뒷벽에 크게 그려진 시계의 자리 (밑변 가운데 · 색). 방 그림의 숫자판을 덮는다. big = 요일 없이 굵은 숫자로 (3F 입구) */
+const FACE: Record<number, { x: number; up: number; z: number; w: number; h: number; ink: string; dim: string; bg: string; big?: boolean }> = {
   4: { x: 1150, up: 230.7, z: -105.4, w: 68, h: 28, ink: '#ffb464', dim: '#c98a5a', bg: '#0f0a12' },
+  5: { x: 400, up: 200.3, z: -113, w: 75, h: 27, ink: '#d4f4ff', dim: '#d4f4ff', bg: '#090f17', big: true },
   9: { x: 1476, up: 205.2, z: -57, w: 72, h: 27, ink: '#e2d8ff', dim: '#a89ad8', bg: '#0e1a28' },
 };
 /** 벽시계의 살아 있는 숫자: 판이 도는 동안에도, 장면에서도 wallClock 의 글자를 그대로 보여 준다 */
@@ -129,7 +146,8 @@ export class RoomClock {
       if (f) { this.b = new Board(new Paint(f.w, f.h), false, f.z); this.b.mesh.position.set(f.x, -352 + f.up + (f.h * P * (EYE - f.z)) / EYE / 2, f.z);
       this.scene.add(this.b.mesh); } }
     if (!f || !this.b || text === this.text) return; this.text = text; const p = this.b.paint, [day, time] = text.split(' ');
-    p.wipe().rect(0, 0, f.w, f.h, f.bg).num(DAY[day] ?? '', 4, 11, 1, f.dim, 0.5).num(time ?? '', 19, 7, 2, f.ink, 0.62);
+    p.wipe().rect(0, 0, f.w, f.h, f.bg); if (f.big) p.big(time ?? '', f.w / 2, -3, 2, f.ink, 0.6);
+    else p.num(DAY[day] ?? '', 4, 11, 1, f.dim, 0.5).num(time ?? '', 19, 7, 2, f.ink, 0.62);
     for (let y = 1; y < f.h; y += 3) for (let x = 0; x < f.w; x++) p.add(x, y, -8, -8, -8); this.b.update();
   }
   hide() { if (this.b) { this.scene.remove(this.b.mesh); this.b.dispose(); this.b = null; } this.room = -1; this.text = ''; }

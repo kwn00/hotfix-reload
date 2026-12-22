@@ -47,11 +47,12 @@ const LOOK: Record<SkyKind, Look> = {
     near: { body: '#070c18', side: '#05080f', edge: '#15243a', unlit: '#0c1526', lit: ['#e8c080', '#a4ccf8'], on: 0.1 }, light: '#5f8ad8', power: 0.6, grade: OFFICE,
   },
   predawn: {
-    sky: ['#070b20', '#0b112e', '#10193e', '#162350', '#1e2f62', '#2a3d74', '#3a4c86', '#505d96', '#6d70a4', '#8a80a8'], stars: 90, moon: { x: 470, y: 80, r: 9.5 },
-    cloud: ['#131c40', '#1c2852', '#2d3a6a', '#55619a'], up: true, clouds: 8, haze: '#37457a', clock: '06:58',
-    far: { body: '#2a3768', side: '#24305c', edge: '#3c4a80', unlit: '#303e70', lit: ['#c8a088', '#9a90a8'], on: 0.14 },
-    mid: { body: '#141d42', side: '#0f1634', edge: '#2a386a', unlit: '#1b2650', lit: ['#ffcf90', '#e0a070', '#a8c0f0'], on: 0.2 },
-    near: { body: '#0a1028', side: '#070b1c', edge: '#1c284e', unlit: '#111a38', lit: ['#ffd59a', '#e8a86c', '#b4c8f8'], on: 0.16 }, light: '#7f9cf0', power: 1.0,
+    // 6F: 처음 보는 새벽빛. 달은 졌고 별은 몇 개만, 지평선만 살구색으로 밝아 온다 (7F · 8F 로 갈수록 더 밝다)
+    sky: ['#090e28', '#0e1638', '#15204b', '#1e2c5e', '#2a3a70', '#3b4a80', '#565a8c', '#7c6a90', '#a0788a', '#bc8a80'], stars: 18,
+    cloud: ['#1a2248', '#2a3060', '#4c4a7a', '#a07888'], up: true, clouds: 9, haze: '#4e4a78', clock: '06:58',
+    far: { body: '#39406e', side: '#313862', edge: '#5a5884', unlit: '#414876', lit: ['#c8a088', '#9a90a8'], on: 0.1 },
+    mid: { body: '#1a2146', side: '#131938', edge: '#3a406e', unlit: '#212a54', lit: ['#ffcf90', '#e0a070', '#a8c0f0'], on: 0.12 },
+    near: { body: '#0d122c', side: '#090d20', edge: '#262c54', unlit: '#151c3c', lit: ['#ffd59a', '#e8a86c', '#b4c8f8'], on: 0.1 }, light: '#7f9cf0', power: 1.0,
       grade: OFFICE,
   },
   violet: {
@@ -253,7 +254,7 @@ function river(p: Paint, y: number, k: Look) {
   for (let j = 0; y + j < p.h; j++) p.row(y + j, [w[1], w[0], k.far.side], j / 14, 0.2);
   for (let i = 0; i < 500; i++) { const j = Math.floor(r() * r() * 26), l = 2 + Math.floor(r() * (3 + j * 0.5)); p.r(r() * p.w, y + j, l, 1, r() > 0.55 ? w[2] : w[1]); }
 }
-/** 전광판의 자리 (가운데 탑 그림 안) */
+/** 전광판을 인 건물의 자리 (가운데 탑 그림 안). 불이 들어오는 것은 첫째 하나뿐이고, 나머지와 되풀이되는 자리의 간판은 꺼져 있다 */
 const BOARDS = [1130, 420], BOARD_Y = 86;
 const paint = (k: Look, wide: boolean) => {
   const far = new Paint(1100, ROWS_DRAWN, true), mid = new Paint(1400, ROWS_DRAWN, true), near = new Paint(1500, ROWS_DRAWN, true);
@@ -356,9 +357,8 @@ export function buildSky(kind: SkyKind, W: number, H: number, wide: boolean) {
   if (c.clouds && c.far && c.mid && c.near) {
     const p = new Paint(36, 14), t = p.texture(); trash.push(t); led = { p, t, str: '' }; cityClock(k.clock);
     put(c.clouds, -2150, -4, { drift: 1.1 }); put(c.far, -1500, -3); put(c.mid, -900, -2); put(c.near, -470, -1);
-    // 전광판은 글이 바뀌므로 따로 세운다 (가운데 탑 그림이 되풀이되는 자리마다)
-    for (const b of BOARDS) for (let x = b - c.mid.w; x < 2600;
-      x += c.mid.w) if (x > 0) put({ t, w: 36, h: 14, wrap: false }, -899, -2, { dx: x + 18 - 1300, row: BOARD_Y, cap: 1.5 });
+    // 전광판은 글이 바뀌므로 따로 세운다. 방의 가운데에서 살짝 왼쪽 하나만: 옥상에서는 들어온 자리부터 단말기 앞까지 보이고, 넓은 화면에서도 둘이 되지 않는다
+    put({ t, w: 36, h: 14, wrap: false }, -899, -2, { dx: BOARDS[0] + 18 - 1300, row: BOARD_Y, cap: 1.5 });
   }
   return { group, light: k.light, power: k.power, dispose() { for (const t of trash) t.dispose(); if (now?.group === group) { now = null; led = null; } } };
 }

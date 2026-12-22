@@ -304,6 +304,8 @@ const SPR = 0, LINE = 1, RING = 2, POOL = 3, BOX = 4;
  */
 const HIT = 1, SWAY = 2, REST = 4, GLASSY = 8, CASEY = 16, CODE = 32, PAGEY = 64, THICK = 128, AIMED = 256, THIN = 512, TURNED = 1024, COLUMN = 2048, AIR = 4096;
 const N = 1500, STRIDE = 16, DECALS = 32, GLOWS = 150, MOTES = 110;
+/** 지워지지 않는 탄흔 (적의 탄) */
+const LASTING = 1e6;
 /** 화면에 보이는 폭의 절반보다 넉넉하게 (먼지가 도는 범위, px) */
 const SPAN = 520;
 
@@ -410,8 +412,10 @@ export class Fx {
   private size = new Float32Array(N); private spr = new Int16Array(N); private nf = new Int8Array(N); private kind = new Uint8Array(N); private flag = new Uint16Array(N);
   private ram = new Uint8Array(N); private lum = new Float32Array(N); private seed = new Float32Array(N); private flip = new Uint8Array(N); private hits = new Uint8Array(N);
   private next = 0; private alive = 0;
-  // 탄흔 (방을 나갈 때까지 남는다)
-  private hole = new Float32Array(DECALS * 5); private holeN = 0;
+  /** 번쩍임 줄이기 (설정): 보스의 마지막에 몸 곳곳이 터지는 빛을 약하게 */
+  calm = false;
+  // 탄흔: 적의 것은 방을 나갈 때까지 남고, 내 것은 몇 초 뒤 옅어진다 (holeT = 남은 시간). 벽의 구멍으로 쏜 수를 셀 수 없게
+  private hole = new Float32Array(DECALS * 5); private holeT = new Float32Array(DECALS); private holeN = 0;
   // 방
   private W = 1000; private floorY = -352; private tiles: Uint8Array | null = null; private tw = 0; private theme: 'office' | 'server' | 'roof' = 'office';
   private lamps: readonly number[] = [];
@@ -429,15 +433,22 @@ export class Fx {
   }
   /** 지금 살아 있는 조각 수 (시험용) */
   live() { return this.alive; }
+  /** 지금 보이는 탄피와 탄흔의 수 (시험용) */
+  traces() {
+    let casings = 0, holes = 0; for (let i = 0; i < N; i++) if (this.life[i] > 0 && this.flag[i] & CASEY) casings++;
+    for (const t of this.holeT) if (t > 0) holes++; return { casings, holes };
+  }
+  /** 날아다니던 조각을 모두 지운다 (되살아났을 때. 탄흔은 남는다) */
+  clear() { this.life.fill(0); this.sirenAt.fill(-9); }
 
   /** 방이 바뀌었다: 남은 효과를 지우고 먼지의 색 · 범위를 맞춘다. room 을 주면 발판 · 등의 자리도 안다 */
   setRoom(mood: Mood, W: number, _H: number, floorY: number, room: FxRoom = {}) {
-    this.life.fill(0); this.hole.fill(0); this.holeN = 0; this.W = W; this.floorY = floorY;
+    this.clear(); this.hole.fill(0); this.holeT.fill(0); this.holeN = 0; this.W = W; this.floorY = floorY;
     this.tiles = room.tiles ?? null; this.tw = room.w ?? Math.round(W / TILE); this.theme = room.theme ?? 'office'; this.lamps = room.lamps ?? [];
     this.tone.set(mood.dust); this.haze.set(mood.rim);
     this.haze.multiplyScalar(1 / Math.max(0.05, this.haze.r * 0.3 + this.haze.g * 0.6 + this.haze.b * 0.1)).lerp(_w, 0.74);
     setRamp(WIND, [[mood.dust, 0.05], [mood.dust, 0.1], [mood.dust, 0.14], [mood.dust, 0.12], [mood.dust, 0.08], [mood.dust, 0.04]]);
-    setRamp(STEAM, [[mood.dust, 0.2], [mood.dust, 0.3], [mood.dust, 0.27], [mood.dust, 0.22], [mood.dust, 0.16], [mood.dust, 0.1]]); this.sirenAt.fill(-9);
+    setRamp(STEAM, [[mood.dust, 0.2], [mood.dust, 0.3], [mood.dust, 0.27], [mood.dust, 0.22], [mood.dust, 0.16], [mood.dust, 0.1]]);
     this.paperT = 2 + rnd() * 3;
   }
 
@@ -501,10 +512,10 @@ export class Fx {
       this.ram[q] = R.smoke; this.age[q] = -0.035 - i * 0.012;
     }
   }
-  /** 권총에서 튀어나온 탄피: 두 번 튕기고 한동안 바닥에 남는다 */
+  /** 권총에서 튀어나온 탄피: 두 번 튕기고 한동안 바닥에 남는다. 다섯 개까지만 (바닥의 탄피로 쏜 수를 셀 수 없게. rig.ts 와 같다) */
   casing(x: number, y: number, _z: number, dir: 1 | -1) {
     let n = 0, old = -1, oa = 0; for (let i = 0; i < N; i++) if (this.life[i] > 0 && this.flag[i] & CASEY) { n++; if (this.age[i] > oa) { oa = this.age[i]; old = i; } }
-    if (n >= 24 && old >= 0) this.life[old] = 0;
+    if (n >= 5 && old >= 0) this.life[old] = 0;
     const i = this.pic(S.casing, 1, x, y, -dir * (34 + rnd() * 44), 178 + rnd() * 62, 2.4 + rnd() * 1.6); this.Wz[i] = -30 + rnd() * 54; this.grav[i] = 760;
     this.flag[i] = HIT | CASEY | THIN; this.hits[i] = 2; this.size[i] = 2; this.seed[i] = rnd() * 8; this.nf[i] = rnd() < 0.5 ? 1 : -1;
   }
@@ -532,8 +543,8 @@ export class Fx {
     return v === 1 || v === 2;
   }
 
-  /** 탄이 맞은 자리. (nx, ny) 는 튀어나오는 방향. color 는 맞은 적의 색 */
-  impact(x: number, y: number, _z: number, nx: number, ny: number, kind: HitKind, color: string | number = '#e6d6e8') {
+  /** 탄이 맞은 자리. (nx, ny) 는 튀어나오는 방향. color 는 맞은 적의 색. mine = 내가 쏜 탄 (자국이 곧 옅어진다) */
+  impact(x: number, y: number, _z: number, nx: number, ny: number, kind: HitKind, color: string | number = '#e6d6e8', mine = false) {
     const back = Math.atan2(ny, nx);
     if (kind === 'glass') {
       this.star(S.ice, x, y, 0.06);
@@ -549,7 +560,7 @@ export class Fx {
     const X = this.sx, Y = this.sy, fx = this.snx, fy = this.sny, face = Math.atan2(fy, fx), r = this.wood ? R.wood : R.stone;
     // 되튀는 방향: 들어온 쪽의 거울과 면이 보는 쪽의 가운데
     const dot = nx * fx + ny * fy, out = Math.atan2(2 * dot * fy - ny + fy, 2 * dot * fx - nx + fx);
-    this.decal(X, Y, fx, fy);
+    this.decal(X, Y, fx, fy, mine);
     this.star(S.star, X + fx * 2, Y + fy * 2, 0.06);
     const hot = this.add(BOX, X - fx * 1.5, Y - fy * 1.5, 0, 0, 0, 0, 0.5 + rnd() * 0.3, R.spark, 2); this.bias[hot] = 19; // 맞은 자리가 잠깐 달아오른다
     this.pool(X + fx * 6, Y + fy * 6, 22, 18, 0.05, '#ffb45a', 0.14);
@@ -564,9 +575,15 @@ export class Fx {
     }
   }
   private star(id: number, x: number, y: number, life: number) { const i = this.pic(id, 3, x, y, 0, 0, life); this.bias[i] = 22; this.flip[i] = pick(4); return i; }
-  /** 탄흔: 옆면이면 모서리가 파이고, 방의 옆벽 · 천장 · 바닥이면 구멍이 남는다 */
-  private decal(x: number, y: number, fx: number, fy: number) {
-    const flat = fy > 0 && y <= this.floorY + 1, side = flat || fx !== 0 && (x < TILE * 1.5 || x > this.W - TILE * 1.5), o = this.holeN * 5; this.holeN = (this.holeN + 1) % DECALS;
+  /** 탄흔: 옆면이면 모서리가 파이고, 방의 옆벽 · 천장 · 바닥이면 구멍이 남는다. 내 탄은 한 칸 안에서 하나로 합쳐진다 */
+  private decal(x: number, y: number, fx: number, fy: number, mine: boolean) {
+    const T = this.holeT, H = this.hole; let at = -1;
+    if (mine) for (let i = 0; i < DECALS; i++) {
+      if (T[i] > 0 && T[i] < LASTING && Math.hypot(H[i * 5] - x, H[i * 5 + 1] - y) < TILE) { T[i] = 4 + rnd() * 3; return; }
+    }
+    for (let i = 0; i < DECALS && at < 0; i++) if (T[i] <= 0) at = i;
+    if (at < 0) { at = this.holeN; this.holeN = (at + 1) % DECALS; } T[at] = mine ? 4 + rnd() * 3 : LASTING;
+    const flat = fy > 0 && y <= this.floorY + 1, side = flat || fx !== 0 && (x < TILE * 1.5 || x > this.W - TILE * 1.5), o = at * 5;
     const fl = side ? pick(flat ? 2 : 4) : fx ? (fx > 0 ? 1 : 0) | (rnd() < 0.5 ? 2 : 0) : 4 | (fy > 0 ? 0 : 1) | (rnd() < 0.5 ? 2 : 0);
     this.hole.set([x, flat ? y - P : y, (flat ? S.scuff : side ? S.hole : S.bite) + pick(2), fl, side ? 6 : 17], o);
   }
@@ -597,12 +614,12 @@ export class Fx {
     this.pool(x, y, 34, 40, 0.07, '#bfe6ff', 0.2);
     for (let i = 0; i < 30; i++) {
       const z = -72 + rnd() * 84, f = rnd(), vx = dir * (24 + f * f * 300) + spread(24);
-      const c = this.pic(S.shard + pick(SHARD.length), 1, x + spread(3), y + spread(h * 0.5), vx, spread(60) + f * 70, 4 + rnd() * 4);
+      const c = this.pic(S.shard + pick(SHARD.length), 1, x + spread(h * 0.45), y + spread(h * 0.5), vx, spread(60) + f * 70, 4 + rnd() * 4);
       this.Z[c] = z; this.Wz[c] = spread(46); this.grav[c] = 640; this.drag[c] = 0.5; this.flag[c] = HIT | GLASSY | THIN; this.hits[c] = 2; this.size[c] = 1;
       this.bias[c] = 3; this.seed[c] = rnd() * 40; this.nf[c] = 5 + pick(9);
     }
     for (let i = 0; i < 16; i++) {
-      const c = this.chip(x, y + spread(h * 0.5), dir * (40 + rnd() * 260), spread(90) + 30, 0.7 + rnd() * 0.9, R.ice, 1); this.Z[c] = -70 + rnd() * 80; this.bias[c] = 3;
+      const c = this.chip(x + spread(h * 0.45), y + spread(h * 0.5), dir * (40 + rnd() * 260), spread(90) + 30, 0.7 + rnd() * 0.9, R.ice, 1); this.Z[c] = -70 + rnd() * 80; this.bias[c] = 3;
     }
     for (let i = 0; i < 5; i++) {
       const t = this.pic(S.twinkle, 3, x + dir * rnd() * 30, y + spread(h * 0.5), dir * 40, 0, 0.16); this.age[t] = -rnd() * 0.12; this.Z[t] = -40 + rnd() * 50;
@@ -648,8 +665,8 @@ export class Fx {
   private finale(x: number, y: number, w: number, h: number, color: string | number, dir: 1 | -1) {
     const r = this.hue(color), mid = y + h * 0.5;
     const pop = (px: number, py: number, at: number, big: boolean) => {
-      const p = this.pic(big ? S.white : S.pop, big ? 3 : 4, px, py, 0, 0, big ? 0.16 : 0.14); this.age[p] = -at; this.bias[p] = 24;
-      const g = this.pool(px, py, big ? 120 : 52, big ? 100 : 44, 0.12, color, big ? 0.5 : 0.3); this.age[g] = -at;
+      const white = big && !this.calm, p = this.pic(white ? S.white : S.pop, white ? 3 : 4, px, py, 0, 0, white ? 0.16 : 0.14); this.age[p] = -at; this.bias[p] = 24;
+      const g = this.pool(px, py, big ? 120 : 52, big ? 100 : 44, 0.12, color, (big ? 0.5 : 0.3) * (this.calm ? 0.3 : 1)); this.age[g] = -at;
       for (let i = 0; i < (big ? 14 : 5); i++) {
         const s = this.streak(px, py, rnd() * 6.28, 200 + rnd() * (big ? 480 : 260), 0.16 + rnd() * 0.24, i & 1 ? r : R.spark, 9, 420, 4); this.age[s] = -at;
       }
@@ -761,7 +778,10 @@ export class Fx {
     }
     this.alive = live;
     const H = this.hole;
-    for (let i = 0; i < DECALS; i++) { const o = i * 5; if (H[o] || H[o + 1]) this.solid.sprite(H[o + 2], H[o], H[o + 1], 0, H[o + 4], shade, shade, shade, 1, H[o + 3]); }
+    for (let i = 0; i < DECALS; i++) {
+      const o = i * 5, left = this.holeT[i]; if (left <= 0) continue; if (left < LASTING) this.holeT[i] = Math.max(0, left - dt);
+      this.solid.sprite(H[o + 2], H[o], H[o + 1], 0, H[o + 4], shade, shade, shade, Math.min(1, Math.max(0.06, left)), H[o + 3]);
+    }
     if (this.density > 0) this.air(dt, t, lit, cam);
     this.solid.flush(); this.light.flush();
   }

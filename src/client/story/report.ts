@@ -1,9 +1,8 @@
 // 결말의 갈래와 장애 보고서. 값은 판의 기록으로만 정한다 (쏜 탄 · 남은 탄은 어디에도 넣지 않는다).
-import type { RunStats } from '../session.ts';
 import { ClockMarks, fill, realShort, valuesOf } from './clock.ts';
 import { REPORT } from './data-text.ts';
 
-export interface RunSummary { record: number; time: number; deaths: number; kills: number; splits: number[]; stats: RunStats; verified: boolean }
+export interface RunSummary { record: number; time: number; deaths: number; kills: number; splits: number[]; verified: boolean }
 export interface Report {
   title: string;
   /** 머리: [이름, 값] · 시간표: [진짜 시각, 벽시계, 일어난 일] · 나머지: 제목과 줄들 */

@@ -46,17 +46,23 @@ const KEY = 'hr-settings';
 export function loadSettings(): Settings { try { return parseSettings(localStorage.getItem(KEY)); } catch { return { ...DEFAULTS }; } }
 export function storeSettings(s: Settings) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* 저장하지 못해도 이번에는 쓴다 */ } }
 
-/** 화질 '자동': 평균 프레임이 22ms 를 넘는 채로 2초가 지나면 한 단계 내린다. 다시 올리지 않는다 (판 중에 화면이 오락가락하지 않게) */
+/**
+ * 화질 '자동': 평균 프레임이 22ms 를 넘는 채로 2초가 지나면 한 단계 내린다. 다시 올리지 않는다 (판 중에 화면이 오락가락하지 않게).
+ * '낮음'은 그림자를 꺼서 셰이더를 모두 다시 만들게 하므로(한 번 크게 멈춘다) 싸우는 중에는 미뤘다가 쉬는 틈에 바꾼다.
+ */
 export class AutoQuality {
-  private sum = 0; private n = 0;
+  private sum = 0; private n = 0; private due = false;
   constructor(public level: Quality = 'high') {}
-  /** 이번 프레임에 걸린 시간(ms). 단계를 내렸으면 true */
-  add(ms: number): boolean {
+  /** 이번 프레임에 걸린 시간(ms) · 지금 싸우는 중인가. 지금 level 로 바꿔야 하면 true */
+  add(ms: number, fighting = false): boolean {
+    if (this.due && !fighting) { this.due = false; return true; }
     if (ms > 250) { this.sum = this.n = 0; return false; } // 탭을 떠났다 돌아온 틈
     this.sum += ms; this.n++;
     if (this.sum < 2000) return false;
     const avg = this.sum / this.n; this.sum = this.n = 0;
     if (avg <= 22 || this.level === 'low') return false;
-    this.level = this.level === 'high' ? 'medium' : 'low'; return true;
+    this.level = this.level === 'high' ? 'medium' : 'low';
+    if (this.level === 'low' && fighting) { this.due = true; return false; }
+    return true;
   }
 }

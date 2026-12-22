@@ -36,13 +36,14 @@ export function openCodex(met: NameSet): Dialog {
 
 const HOW: { title: string; rows: [string[], string][] }[] = [
   { title: '움직이기', rows: [[['A', 'D'], '걷기'], [['W'], '뛰기'], [['S'], '숙이기 · 책상 뒤에 숨기'], [['E'], '문 · 불 · 탄창 줍기']] },
-  { title: '싸우기', rows: [[['클릭'], '쏘기'], [['V'], '붙어서 제압 (우클릭도 돼요)'], [['Shift'], '집중: 누르는 동안 느려져요'], [['Q'], '꾹 눌러 남은 탄 보기']] },
+  { title: '싸우기', rows: [[['클릭'], '쏘기'], [['V'], '붙어서 제압 (우클릭도 돼요)'], [['Shift', 'C'], '집중: 누르는 동안 느려져요'], [['Q'], '꾹 눌러 남은 탄 보기']] },
 ];
 /** 조작 방법: 장전 순서를 한눈에 */
 export function openControls(): Dialog {
   const d = new Dialog('조작 방법', { cls: 'how' }), step = (k: string, t: string) => el('div.hs', cap(k), el('span', t));
   const to = () => sprite(ICON.arrow, 1, { r: '#f9e2af' }), seq = el('div.seq', step('R', '빼기'), to(), step('1~4', '쥐기'), to(), step('F', '꽂기'), to(), step('Space', '당기기'));
   d.body.append(el('div.hgrid', ...HOW.map(g => el('section', el('h3', g.title), ...g.rows.map(([k, t]) => el('div.hr', el('span.keys', ...k.map(cap)), el('span', t)))))),
-    el('h3', '장전하기'), seq, el('p.dim', '슬라이드가 뒤로 멈추면 탄창이 빈 거예요. 총이 걸리면 Space 로 당겨서 풀어요. G 는 쥔 탄창을 칸에 다시 넣어요.'), el('p.dim', '두 방 맞으면 그 방 처음부터예요. 남은 탄은 화면에 안 나와요. 직접 세세요.'));
+    el('h3', '장전하기'), seq, el('p.dim', '슬라이드가 뒤로 멈추면 탄창이 빈 거예요. 총이 걸리면 Space 로 당겨서 풀어요. G 는 쥔 탄창을 칸에 다시 넣어요.'), el('p.dim', '붉은 선이 겨누면, 선이 하얘지기 직전에 뛰어요. 앞에 책상이 있으면 숙여서 숨어요.'),
+    el('p.dim', '두 방 맞으면 그 방 처음부터예요. 남은 탄은 화면에 안 나와요. 직접 세세요.'));
   const x = el('button.bt.go', '닫기'); x.type = 'button'; x.addEventListener('click', () => { beep.play('back'); d.close(); }); d.body.append(el('div.btns', x)); d.open(); return d;
 }

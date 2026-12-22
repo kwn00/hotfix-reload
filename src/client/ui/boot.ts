@@ -23,7 +23,7 @@ export class Ticket {
 
 /** 하던 판: 저장해 둔 입력을 처음부터 다시 넣어 같은 자리로 돌아온다. 화면이 멈추지 않게 조금씩 나눠서 한다 */
 export async function bringBack(v: SavedRun, on: (percent: number) => void): Promise<{ run: Session; marks: ClockMarks }> {
-  const run = new Session(v.seed, v.token), marks = new ClockMarks(), it = inputsOf(v.log); let n = 0;
+  const run = new Session(v.seed, v.token, v.startedAt), marks = new ClockMarks(), it = inputsOf(v.log); let n = 0;
   for (;;) {
     const t0 = performance.now();
     while (performance.now() - t0 < 14) {

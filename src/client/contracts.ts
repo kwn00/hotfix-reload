@@ -40,8 +40,10 @@ export interface Shot {
   cast?: { id: 'sin' | 'narae' | 'han' | 'monday'; x: number; row?: number; face?: 1 | -1; pose?: string }[];
   /** 방 대신 배경으로 쓸 그림 (story/sets.ts: 엘리베이터 안 · 통신실 · 손목시계 …) */
   set?: string;
-  /** 도는 벽시계의 글자 (k: 0 → 1). 화면이 크게 보여 준다 */
+  /** 도는 벽시계의 글자 (k: 0 → 1). 화면이 크게 보여 준다. 없어도 방 4 · 9 의 뒷벽 시계에는 보스가 쓰러진 뒤의 시각이 보인다 */
   clock?: (k: number) => string;
+  /** 배포하기 전인가: 1F 사무실의 모니터에 '99%' 가 아직 없다 */
+  before?: boolean;
   /** 카메라: 가운데에 둘 타일 · 배율, to 까지 천천히 움직인다 */
   cam: { x: number; row?: number; zoom: number; to?: { x: number; row?: number; zoom: number } };
   /** 컷의 길이(초). 글을 다 보여 준 뒤에도 이만큼은 머문다 */

@@ -237,7 +237,8 @@ export function say(s: State, text: string) { s.log.push({ text, t: 3 }); if (s.
 
 const MSG: Partial<Record<GunEvent, string>> = {
   dry: '찰칵. 약실이 비었어요', jam: '총이 걸렸어요! 슬라이드를 당기세요 (Space)', jammed: '걸렸어요! Space',
-  'no-mag': '탄창이 없어요', 'rack-waste': '한 발이 튕겨 나갔어요', 'hand-full': '손에 이미 탄창이 있어요 (G 로 넣기)',
+  'no-mag': '총에 꽂힌 탄창이 없어요', 'mag-in': '이미 꽂혀 있어요. 바꾸려면 먼저 빼요 (R)', 'no-grip': '손에 쥔 탄창이 없어요 (1~4 로 쥐기)',
+  'rack-waste': '한 발이 튕겨 나갔어요', 'hand-full': '손에 이미 탄창이 있어요 (G 로 넣기)',
   'empty-slot': '빈 칸이에요', 'no-slot': '넣을 칸이 없어요',
   'slide-lock': '슬라이드가 뒤로 멈췄어요. 탄창이 비었어요', 'slide-open': '슬라이드가 열려 있어요. 새 탄창을 꽂고 Space',
 };

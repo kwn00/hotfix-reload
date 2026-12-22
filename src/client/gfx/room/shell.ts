@@ -69,6 +69,20 @@ export interface BuiltRoom {
 let glassMat: THREE.MeshStandardMaterial | null = null;
 const plainGlass = () => (glassMat ??= new THREE.MeshStandardMaterial({ color: 0xa8d8ea, transparent: true, opacity: 0.2, roughness: 0.06, metalness: 0, envMapIntensity: 2.2, depthWrite: false, side: THREE.DoubleSide, ...OVER }));
 
+/** 막는 유리의 앞면: 한 칸(24점)에 꼭 맞는 그림. 밝은 윗날 · 옆날과 비스듬한 빛 줄 */
+let faceMat: THREE.MeshBasicMaterial | null = null;
+function glassFace() {
+  if (faceMat) return faceMat;
+  const N = 24, d = new Uint8Array(N * N * 4), put = (x: number, y: number, c: number, a: number) => d.set([c >> 16, (c >> 8) & 255, c & 255, a], ((N - 1 - y) * N + x) * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const q = (x + y) % N, shine = q < 4 ? 40 : q === 6 ? 30 : 0;
+    if (y < 1) put(x, y, 0xe4f6ff, 200); else if (y < 2) put(x, y, 0x9cc8dc, 120);
+    else if (x === 0 || x === N - 1) put(x, y, 0xa8dcf0, 110); else put(x, y, shine ? 0xd8f0ff : 0x7fb4cc, 22 + shine);
+  }
+  const map = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); map.magFilter = map.minFilter = THREE.NearestFilter; map.colorSpace = THREE.SRGBColorSpace; map.needsUpdate = true;
+  return (faceMat = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, ...OVER }));
+}
+
 let paneMat: THREE.MeshStandardMaterial | null = null;
 /** 창의 유리: 하늘의 검정이 뜨지 않게 아주 옅게 */
 const paneGlass = () => (paneMat ??= Object.assign(plainGlass().clone(), { opacity: 0.07 }));
@@ -168,14 +182,18 @@ export function buildRoom(r: RoomMsg, dress: Dress): BuiltRoom {
   buildReadables(ctx, r.room);
 
   // ---------- 유리 · 스위치 · 문 ----------
-  const glassTiles = new Map<number, THREE.Mesh>(), gg = new THREE.BoxGeometry(5, TILE, 88); trash.push(gg);
-  const switches: THREE.MeshBasicMaterial[] = [];
+  // 유리는 한 칸을 꽉 채운다 (보이는 대로 막힌다). 깨지면 상자와 윗날이 사라지고 얇은 틀만 남아 지나갈 수 있게 보인다
+  const glassTiles = new Map<number, THREE.Mesh>(), gb = BACK_Z + 44, gz = (SOLID_Z + gb) / 2;
+  const gg = new THREE.BoxGeometry(TILE - 2, TILE, SOLID_Z - gb), gf = new THREE.PlaneGeometry(TILE, TILE); trash.push(gg, gf);
+  const switches: THREE.MeshBasicMaterial[] = [], frame: Mat = { c: '#23253a', rough: 0.4, metal: 0.7 };
   for (let i = 0; i < tiles.length; i++) if (tiles[i] === 4) {
-    const x = i % r.w, y = Math.floor(i / r.w), m = new THREE.Mesh(gg, plainGlass()); m.renderOrder = 3;
-    m.position.set(x * TILE + TILE / 2, -(y * TILE + TILE / 2), -30); group.add(m); glassTiles.set(i, m);
-    // 유리틀은 남는다 (깨져도)
-    if (tile(x, y + 1) !== 4) plain.box(10, 3, 92, x * TILE + TILE / 2, -(y + 1) * TILE + 1.5, -30, { c: '#23253a', rough: 0.4, metal: 0.7 }, { r: 0.8 });
-    if (tile(x, y - 1) !== 4) for (const z of [-74, SOLID_Z]) { let n = 1; while (tile(x, y + n) === 4) n++; plain.box(6, n * TILE, 3, x * TILE + TILE / 2, -(y + n / 2) * TILE, z, { c: '#23253a', rough: 0.4, metal: 0.7 }, { r: 0.6 }); }
+    const x = i % r.w, y = Math.floor(i / r.w), cx = x * TILE + TILE / 2, m = new THREE.Mesh(gg, plainGlass()), f = new THREE.Mesh(gf, glassFace());
+    m.renderOrder = 3; m.position.set(cx, -(y * TILE + TILE / 2), gz); f.renderOrder = 4; f.position.z = SOLID_Z - gz; m.add(f);
+    group.add(m); glassTiles.set(i, m);
+    if (tile(x, y + 1) !== 4) plain.box(TILE, 3, SOLID_Z - gb + 2, cx, -(y + 1) * TILE + 1.5, gz, frame, { r: 0.8 });
+    if (tile(x, y - 1) === 4) continue;
+    let n = 1; while (tile(x, y + n) === 4) n++;
+    for (const z of [gb, SOLID_Z]) for (const s of [-1, 1]) plain.box(3, n * TILE, 3, cx + s * (TILE / 2 - 1.5), -(y + n / 2) * TILE, z, frame, { r: 0.6 });
   }
   for (const w of r.switches) {
     plain.box(13, 20, 3, w.x, -w.y, BACK_Z + 1.5, { c: '#c6cbe0', rough: 0.45 }, { r: 1 }).box(6, 9, 3, w.x, -w.y + 1, BACK_Z + 3.4, { c: '#eef0fa', rough: 0.35 }, { r: 0.8, rx: 0.2 });

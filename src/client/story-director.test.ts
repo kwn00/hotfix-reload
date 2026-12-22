@@ -9,7 +9,7 @@ import { NO_INPUT, Runner } from '../shared/runner.ts';
 import type { ChatLine } from './contracts.ts';
 import { PROPS } from './story/data-props.ts';
 import { RICOCHET } from './story/data-text.ts';
-import { Director, HOLD_TIME, LINE_TIME, MUST } from './story/director.ts';
+import { Director, HOLD_TIME, LINE_TIME, MUST, QUICK_TIME } from './story/director.ts';
 import { CHAT, CODEX } from './story/text.ts';
 
 const DT = 1 / 60;
@@ -108,7 +108,8 @@ test('소품: 가까이 서 있는 동안 읽히고, 대사는 처음 한 번. �
 test('나래가 끊긴 뒤: 나래의 줄은 나오지 않고 자동 답장이 나온다', () => {
   const r = rig(13); r.run(12, { record: 552_000 }); assert.ok(r.texts().includes('9분 12초요.'), String(r.texts())); r.lines.length = 0;
   r.run(12, r.go(8)); assert.ok(r.d.offline); assert.deepEqual(r.texts(), CHAT['read.roof.rule'].map(l => l.text)); r.lines.length = 0;
-  r.run(6, { sirens: [{ id: 1, x: 0, y: 0, alive: true, t: 3 }] }, ['siren']); assert.deepEqual(r.texts(), [CHAT['siren.ring'][0].text]); r.lines.length = 0;
+  r.run(6, { sirens: [{ id: 1, x: 0, y: 0, alive: true, t: 3 }] }, ['siren']);
+  assert.deepEqual(r.texts(), CHAT['siren.ring'].filter(l => l.who !== 'narae').map(l => l.text)); r.lines.length = 0;
   for (const [ev, o] of [['jam', {}], ['slide-lock', {}], ['heal', {}], ['switch', {}], ['hit', { p: { ...r.s.p, hp: 1 } }], ['dead', { deaths: 1 }]] as const) r.run(7,
     o as Partial<SnapMsg>, [ev]);
   r.run(4, { enemies: [foe('legacy', r.s.p.x + 90)] });
@@ -116,9 +117,9 @@ test('나래가 끊긴 뒤: 나래의 줄은 나오지 않고 자동 답장이 �
   assert.ok(r.lines.every(l => l.who !== 'narae')); r.run(12, { room: 14 }); assert.equal(r.lines.at(-1)?.text, '읽은 사람 0');
 });
 
-test('보스: 카드 → 절반 → 쓰러짐. 절반의 말은 엄폐할 틈을 4초까지 기다렸다가 한다', () => {
+test('보스: 절반 → 쓰러짐. 절반의 말은 엄폐할 틈을 4초까지 기다렸다가 한다', () => {
   const r = rig(14), boss = (hp: number) => ({ boss: hp > 0 ? { name: '월요일 아침', hp, max: 18 } : null }), m = foe('monday', r.s.p.x + 200); r.run(0.2);
-  r.run(1, { ...boss(18), alarm: 'alarmed', enemies: [m] }); assert.equal(r.d.takeCard(), 'monday'); assert.equal(r.d.takeCard(), null); assert.ok(r.met.includes('monday'));
+  r.run(1, { ...boss(18), alarm: 'alarmed', enemies: [m] }); assert.ok(r.met.includes('monday'));
   r.run(1, boss(9)); assert.deepEqual(r.texts(), [CHAT['enter.14'][0].text]); r.run(16); // 들킨 채로도 '읽은 사람 0' 이 '읽은 사람 1' 보다 먼저 나온다
   assert.deepEqual(r.texts(), [...CHAT['enter.14'], ...CHAT['boss.monday.half']].map(l => l.text)); r.lines.length = 0;
   r.run(9, { ...boss(0), alarm: 'calm', enemies: [] }, ['kill', 'boss-down']); assert.deepEqual(r.texts(), CHAT['boss.monday.down'].map(l => l.text));
@@ -127,9 +128,46 @@ test('보스: 카드 → 절반 → 쓰러짐. 절반의 말은 엄폐할 틈을
   const q = rig(9); q.quiet(); q.run(1, { ...half, alarm: 'alarmed' }); q.run(1, { alarm: 'alert' }); assert.ok(said(q, 'boss.monolith.half'));
 });
 
-test('보스의 마지막 말을 다 하기 전에 문을 나서면 한꺼번에 흘려보낸다', () => {
-  const r = rig(4); r.quiet(); r.run(1, { boss: null }); r.run(1.5, {}, ['boss-down']); assert.equal(r.lines.length, 1); r.d.enter(5, 0);
-  assert.deepEqual(r.texts().slice(-3), CHAT['boss.merge.down'].map(l => l.text));
+test('보스의 마지막 말: 뜸 없이 1.5초 간격으로, 누구보다 먼저 한다. 쓰러진 뒤에 맞지 않는 말은 버린다', () => {
+  const r = rig(4), down = CHAT['boss.merge.down'].map(l => l.text), half = { boss: { name: '머지 지옥', hp: 7, max: 14 } };
+  r.run(1); assert.deepEqual(r.texts(), [CHAT['enter.04'][0].text]); r.run(1.4, { ...half, alarm: 'alarmed' }); // 입장의 둘째 줄과 절반의 말이 줄 서 있다
+  r.run(0.1, { boss: null, alarm: 'calm' }, ['kill', 'boss-down']); assert.equal(r.texts()[1], down[0]); r.run(2 * QUICK_TIME); r.run(20);
+  assert.deepEqual(r.texts(), [CHAT['enter.04'][0].text, ...down]); assert.ok(r.lines[3].t - r.lines[1].t < 2 * QUICK_TIME + 0.1);
+  assert.deepEqual(r.d.leftover(), []);
+});
+
+test('보스의 마지막 말을 다 하기 전에 문을 나서면 남은 줄만 꺼내 준다. 새 방에서 쏟아 내지 않는다', () => {
+  const r = rig(9), down = CHAT['boss.monolith.down']; r.quiet(); assert.deepEqual(r.d.leftover(), []); r.run(1, {}, ['boss-down']); assert.equal(r.lines.length, 1);
+  assert.deepEqual(r.d.leftover(), down.slice(1)); assert.deepEqual(r.d.leftover(), []);
+  r.d.enter(10, 0); r.run(12, { room: 10 }); assert.ok(down.slice(1).every(l => !r.texts().includes(l.text)));
+  // 꺼내 가지 않아도 새 방으로 따라오지 않는다 · 이야기를 끄면 남는 것도 없다
+  const n = rig(4); n.quiet(); n.run(0.1, {}, ['boss-down']); n.d.enter(5, 0); n.run(20, { room: 5 }); assert.ok(!n.texts().includes(CHAT['boss.merge.down'][1].text));
+  const off = rig(4); off.d.setEnabled(false); off.run(0.1, {}, ['boss-down']); assert.deepEqual(off.d.leftover(), []);
+  // 다 말하기 전에 쓰러지면 보스도 되살아난다: 다시 쓰러뜨렸을 때 처음부터
+  const d = rig(4); d.quiet(); d.run(0.1, {}, ['boss-down']); d.run(1, { dead: true, deaths: 2 }, ['hit', 'dead']); d.run(9, { dead: false }); assert.equal(d.lines.length, 1);
+  d.lines.length = 0; d.run(9, {}, ['boss-down']); assert.deepEqual(d.texts(), CHAT['boss.merge.down'].map(l => l.text));
+});
+
+test("옥상: '읽은 사람 0 → 1' 을 다 말하기 전에 돌려보내도 빠지지 않는다", () => {
+  const r = rig(14), all = ['enter.14', 'boss.monday.half', 'boss.monday.down'].flatMap(id => CHAT[id]).map(l => l.text);
+  r.run(2, { boss: { name: '월요일 아침', hp: 18, max: 18 }, alarm: 'alarmed' }); r.run(3, { boss: { name: '월요일 아침', hp: 9, max: 18 } }); assert.equal(r.lines.length, 2);
+  r.run(1, { boss: null }, ['kill', 'boss-down']); assert.deepEqual([...r.texts(), ...r.d.leftover().map(l => l.text)], all);
+});
+
+test("나래의 끊김: 옥상에 오면 남은 말을 들킨 채로도 서둘러 하고, '연결이 끊겼습니다' 뒤로는 말하지 않는다", () => {
+  const start = () => { const r = rig(13); r.run(0.9); r.run(1, r.go(8)); r.run(0.1, { room: 14, alarm: 'alarmed' }); return r; }; // enter.13 은 한 줄, roof.rule 은 아직
+  const a = start(), rest = [...CHAT['enter.13'].slice(1), ...CHAT['read.roof.rule'], ...CHAT['enter.14']].map(l => l.text);
+  a.run(12); a.run(20, { alarm: 'calm' }); assert.deepEqual(a.texts().slice(1).filter(t => !t.endsWith('초요.')), rest.filter(t => !t.includes('{')));
+  // 그 전에 보스의 체력이 절반이 되면 끊김이 먼저다: 남은 나래의 말은 버린다
+  const b = start(), boss = (hp: number) => ({ boss: { name: '월요일 아침', hp, max: 18 } }); b.run(1, boss(18)); b.run(1, boss(9)); b.run(40, { alarm: 'calm' });
+  const cut = b.texts().indexOf(CHAT['enter.14'][0].text); assert.ok(cut > 0); assert.ok(b.lines.slice(cut).every(l => l.who !== 'narae'), b.texts().join(' / '));
+  assert.ok(b.texts().includes('읽은 사람 1'));
+});
+
+test("경보: 무엇을 쏠지부터 말하고, 도와줄 봇이 온 뒤에는 '쏴!' 를 하지 않는다", () => {
+  const r = rig(7); r.quiet(); r.run(0.1, { alarm: 'alarmed', sirens: [{ id: 5, x: 1, y: 1, alive: true, t: 3 }] }, ['siren']); assert.equal(r.texts()[0], '벽에 빨간 거! 쏴!');
+  const q = rig(7); q.run(1); q.run(0.3, { alarm: 'alarmed' }, ['siren']); q.run(12, {}, ['reinforce']); // 앞말에 밀려 아직 못 했다
+  assert.ok(!said(q, 'siren.ring')); assert.ok(said(q, 'siren.reinforce'));
 });
 
 test('이야기 끄기: 채널 · 소품 · 이름표가 멈추고, 놓치면 안 되는 안내만 남는다', () => {
@@ -161,12 +199,13 @@ test('실제 판: 열다섯 방을 걸어서 지나가면 뼈대가 빠짐없이
   for (let room = 0; room < ROOMS.length; room++) {
     if (s.room !== room) enterRoom(s, room);
     const xs = reach(s.map).points.sort((a, b) => a.x - b.x), W = s.map.w * TILE; let hurt = false;
-    // 걷는 빠르기로 왼쪽에서 오른쪽까지 (소품이 있는 층을 고른다). 보스는 가운데쯤에서 차례로 깎는다
+    // 걷는 빠르기로 왼쪽에서 오른쪽까지 (소품이 있는 층을 고른다). 보스는 가운데쯤에서 반을 깎고, 7초를 더 싸운 뒤 쓰러뜨린다
     for (let x = 60; x < W - 50; x += 5) {
       const want = PROPS.find(p => p.room === room && Math.abs((p.col + 0.5) * TILE - x) < 40), q = xs.filter(p => Math.abs(p.x - x) < 8)
         .sort((a, b) => Math.abs(a.y - (want ? (want.row + 1) * TILE : 352)) - Math.abs(b.y - (want ? (want.row + 1) * TILE : 352)))[0]; if (!q) continue;
       s.p.x = q.x; s.p.y = q.y; s.p.vy = 0; s.p.invuln = 9; const ev: string[] = [], b = s.enemies.find(e => ROOMS[room].boss === e.kind);
-      if (b && x > W * 0.5) { b.hp = Math.min(b.hp, hurt ? 1 : 7); hurt = true;
+      if (b && x > W * 0.5) { b.hp = Math.min(b.hp, hurt ? 1 : 7);
+        if (!hurt) for (let i = 0; i < 210; i++) { s.p.invuln = 9; const e: string[] = []; step(e); d.frame(snapshot(s), e, 1 / 30); } hurt = true;
         if (x > W * 0.8 && b.hp > 0) { b.phase = b.kind === 'monolith' ? 'vent' : 'stand'; b.phaseT = 9; b.vy = 0;
         s.bullets.push({ id: 9e5 + x, x: b.x - 1, y: b.y - 30, vx: 1, vy: 0, life: 1, enemy: false }); } }
       step(ev); d.frame(snapshot(s), ev, 1 / 30);
@@ -179,4 +218,5 @@ test('실제 판: 열다섯 방을 걸어서 지나가면 뼈대가 빠짐없이
   for (const [t, n] of count) assert.ok(n === 1 || Object.values(CHAT).flat().filter(l => l.text === t).length >= n, `${t} × ${n}`);
   assert.ok(texts.every(t => !/[{}]/.test(t))); assert.equal(s.rng, rng); assert.ok(texts.indexOf('읽은 사람 0') < texts.indexOf('읽은 사람 1'));
   const cut = texts.indexOf(CHAT['read.roof.rule'][2].text); assert.ok(lines.slice(cut + 1).every(l => l.who !== 'narae'));
+  assert.ok(cut < texts.indexOf(CHAT['enter.14'][0].text));
 });

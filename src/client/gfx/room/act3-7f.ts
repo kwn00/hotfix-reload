@@ -46,7 +46,8 @@ function solid(c: DressCtx, b: SolidBox): boolean {
     block(c, b, face(b, (p, w, h) => {
       p.r(0, 0, w, h, C[2]).r(1, 5, w - 2, 1, C[1]).d(0, h - 16, w, 16, C[1], 0.5);
       for (let y = 0; y < 11; y++) for (let x = 0; x < w; x++) p.p(x, 10 + y, (x + y) % 12 < 6 ? OCHRE[2] : '#242230');
-      p.r(0, 9, w, 1, C[0]).r(0, 21, w, 1, C[0]).r(5, 30, 1, 9, C[1]).r(6, 38, 5, 1, C[1]).r(10, 39, 1, 5, C[1]).t(8, 27, 'B7', C[4]); bevel(p, C[3], C[0], '#e6e9f4');
+      p.r(0, 9, w, 1, C[0]).r(0, 21, w, 1, C[0]).r(5, 30, 1, 9, C[1]).r(6, 38, 5, 1, C[1]).r(10, 39, 1, 5, C[1]).t(8, 27, 'B7', C[4]);
+      for (let j = 0; j < 4; j++) p.r(11 - j, 1 + j, j * 2 + 2, 1, CREAM); p.r(10, 5, 4, 3, CREAM); bevel(p, C[3], C[0], '#e6e9f4'); // 여기를 밟고 위로
     }), { top, side, z0: BACK_Z + 2 }); return true;
   }
   if (b.kind === 'column' && b.tx === 27) { // 소화전
@@ -62,6 +63,24 @@ function solid(c: DressCtx, b: SolidBox): boolean {
     }), { top: { c: '#d8b888', rough: 0.9 }, side: { c: '#6a5038', rough: 0.9 }, z0: -46 }); return true;
   }
   return false;
+}
+
+/** 무너진 계단의 끝 (x, 바닥에서 64px 위). s = 계단이 내려오던 쪽. heap = 그 아래에 잔해와 차단 띠를 놓는다 */
+function ruin(c: DressCtx, x: number, s: 1 | -1, heap: boolean) {
+  const F = c.floorY, k = c.kit, iron = { c: '#6a5a58', rough: 0.7, metal: 0.4 }, z = -70;
+  // 휘어 나온 철근
+  for (const [i, a, b] of [[0, 9, -15], [1, 15, -8], [2, 5, -22]] as const) k.rod([x, F + 60, z - 4 - i * 9], [x + s * a, F + 60 + b, z - 4 - i * 9], 0.9, iron, 5);
+  k.rod([x, F + 100, z], [x + s * 13, F + 84, z], 1.6, iron, 6).rod([x + s * 13, F + 84, z], [x + s * 16, F + 70, z], 1.6, iron, 6); // 꺾인 난간
+  if (!heap) return;
+  const rock = paint(60, 17, p => { const r = seeded(x);
+    for (const [a, b, w, h] of [[2, 11, 22, 6], [22, 9, 26, 8], [12, 5, 20, 5], [30, 2, 17, 5], [46, 12, 12, 5]])
+      p.r(a, b, w, h, C[1]).r(a, b, w, 2, C[3]).r(a, b + h - 1, w, 1, C[0]).r(a + 2, b + 2, w - 5, 1, C[2]);
+    for (let i = 0; i < 16; i++) p.r(r() * 58, 14 + r() * 3, 1 + r() * 2, 1, r() > 0.5 ? C[3] : C[2]); p.l(8, 6, 18, 0, '#6a5a58').l(40, 4, 52, 7, '#6a5a58'); });
+  art(c, rock, x + s * 58, F, -84, { flip: s < 0 });
+  // 차단 띠: 받침대 둘 사이에 늘어진 황토색 빗금
+  art(c, paint(74, 26, p => { for (const q of [4, 67]) p.r(q, 2, 3, 22, C[2]).r(q, 2, 1, 22, C[4]).r(q - 3, 23, 9, 3, C[1]).r(q - 3, 23, 9, 1, C[3]);
+    for (let q = 6; q < 68; q++) { const sag = Math.round(4 * Math.sin((q - 6) / 62 * Math.PI)); for (let j = 0; j < 4; j++) p.p(q, 5 + sag + j, (q + j) % 9 < 5 ? OCHRE[2] : '#242230'); }
+  }), x + s * 60, F, -62);
 }
 
 const WINS = [{ x: 384, y: 144, w: 144, h: 144 }, { x: 912, y: 160, w: 240, h: 128 }];
@@ -80,10 +99,11 @@ function build(c: DressCtx) {
   const stain = paint(150, 40, p => { const r = seeded(8);
     for (let i = 0; i < 26; i++) { const x = r() * 150, l = 8 + r() * 30; for (let y = 0; y < l; y++) if (r() > y / l * 0.7) p.r(x, y, 1 + (i % 3), 1, C[1]); } });
   arts(c, stain, [[456, F + 74, WALL + 0.2, { w: 150 }], [1032, F + 92, WALL + 0.2]]);
-  // ---------- 진짜 계단 ----------
+  // ---------- 진짜 계단 (바닥에서 오르는 두 곳은 아래쪽이 무너져 매달려 있다: 길은 B7 콘크리트를 밟고 뛰는 것뿐이다) ----------
   const L = (h: number) => F + h;
-  flight(c, 176, L(0), 322, L(128), -88, M, 34); flight(c, 500, L(128), 612, L(192), -88, M, 34); flight(c, 944, L(128), 830, L(192), -88, M, 34);
-  flight(c, 1106, L(128), 1220, L(192), -88, M, 34); flight(c, 1404, L(0), 1182, L(128), -88, M, 34); flight(c, 1300, L(192), 1470, L(326), -96, M, 28);
+  flight(c, 249, L(64), 322, L(128), -88, M, 34); flight(c, 500, L(128), 612, L(192), -88, M, 34); flight(c, 944, L(128), 830, L(192), -88, M, 34);
+  flight(c, 1106, L(128), 1220, L(192), -88, M, 34); flight(c, 1293, L(64), 1182, L(128), -88, M, 34); flight(c, 1300, L(192), 1470, L(326), -96, M, 28);
+  ruin(c, 249, -1, false); ruin(c, 1293, 1, true); // 왼쪽 밑에는 의자 줄이 있다
   railing(c, 322, 498, L(128), -66, 38, M.rail, 44); railing(c, 726, 826, L(192), -66, 38, M.rail, 50); railing(c, 948, 1104, L(128), -66, 38, M.rail, 52);
   // ---------- 배관 ----------
   for (const [x, r, col] of [[592, 5, '#7a4440'], [606, 3, '#5a6278'], [1196, 5, '#7a4440']] as const) {
@@ -117,9 +137,10 @@ function build(c: DressCtx) {
   art(c, paint(26, 26, p => { p.r(0, 0, 26, 26, '#2a2430').r(1, 1, 24, 24, OCHRE[2]).r(7, 10, 12, 9, '#2a2430').r(8, 11, 10, 7, OCHRE[1]).r(12, 11, 2, 7, '#2a2430');
     for (let i = 0; i < 20; i++) p.r(3 + i, 22 - i, 2, 1, '#a03c3c'); p.o(13, 13, 0.1, 0.1, '#000000'); }), 1330, F + 250, WALL + 0.4, { tint: '#d0c8c0' });
   // 비상구 안내 (문은 오른쪽 위)
+  for (const x of [1398, 1442]) k.rod([x, F + 268, -79], [x, c.ceilY, -79], 0.8, M.rail, 5); // 계단 앞에 매단다 (뒷벽에 붙이면 8F 계단에 가린다)
   art(c, paint(40, 15, p => p.r(0, 0, 40, 15, '#1c3a30').f(0, 0, 40, 15, '#4a7a64')
     .m(4, 2, ['...ww......', '...ww..w...', '..wwwww....', '.w.ww......', '...www.....', '..w...w....', '.w.....w...', '.w.........', '...........'], { w: '#c8e8d0' })
-    .r(20, 7, 12, 2, '#c8e8d0').r(29, 5, 2, 6, '#c8e8d0').r(31, 6, 2, 4, '#c8e8d0').r(33, 7, 1, 2, '#c8e8d0')), 1436, F + 268, WALL + 1, { glow: 0.5 });
+    .r(20, 7, 12, 2, '#c8e8d0').r(29, 5, 2, 6, '#c8e8d0').r(31, 6, 2, 4, '#c8e8d0').r(33, 7, 1, 2, '#c8e8d0')), 1420, F + 250, -78, { glow: 0.5 });
   // 위 문에서 새는 아침 빛
   shaft(c, 1490, F + 262, 24, F + 192, -110, 3.2, -30, '#f2b8a0', 0.1);
   c.light({ x: 1488, y: F + 250, z: 0, color: '#f2b8a0', power: 1.6, radius: 260, group: 'on', dir: [-1, -0.35, 0], cone: 0.1 });
