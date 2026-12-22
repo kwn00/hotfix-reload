@@ -14,6 +14,7 @@ import { makeFoe, makePlayer } from './gfx/chars/index.ts';
 import { IDLE_FRAME, type CharFrame, type CharModel } from './gfx/chars/types.ts';
 import { damp } from './gfx/chars/pose.ts';
 import { P as PX, ROWS, snap } from './gfx/pixel.ts';
+import { cityClock, monday } from './gfx/room/sky.ts';
 
 /** 시야선 밖의 적: 점무늬로 이만큼만 남기고 신호처럼 보인다 */
 const GHOST = 0.62;
@@ -23,7 +24,7 @@ const RAY_MAX = Math.max(...Object.values(ENEMY).map(d => d.range)) + 60;
 const DIE_TIME: Partial<Record<string, number>> = { merge: 2.2, monolith: 2.6, monday: 2.4 };
 const DIE = 0.9;
 /** 적마다의 대표색 (흩어지는 조각 · 신호) */
-export const HUE: Record<string, string> = { bug: '#ff5d7d', npe: '#b98cff', conflict: '#ff9a4d', debt: '#d8c7a0', legacy: '#ffb347', qa: '#7dffb0', drone: '#ffe066', merge: '#ff8a3d', monolith: '#ff4060', monday: '#ff3b52' };
+export const HUE: Record<string, string> = { bug: '#ff5d7d', npe: '#b98cff', conflict: '#ff9a4d', debt: '#d8c7a0', legacy: '#ffb347', qa: '#7dffb0', drone: '#ffe066', merge: '#ff8a3d', monolith: '#4f9fc4', monday: '#ff3b52' };
 
 interface Actor {
   m: CharModel; kind: string; f: CharFrame; id: number;
@@ -60,7 +61,7 @@ export class Scene3D {
   private zoom = 1;
   private broken = new Set<number>();
   private bulletMesh: THREE.InstancedMesh; private enemyMesh: THREE.InstancedMesh;
-  private magGeo = makeMagazine(); private cupGeo = makeCoffee(); private sirenGeo = makeSiren(); private propMat: ActorMaterial = actorMaterial('#f9e2af');
+  private magGeo = makeMagazine(); private cupGeo = makeCoffee(); private sirenGeo = makeSiren(); private propMat: ActorMaterial = actorMaterial('#f9e2af'); private propDim: ActorMaterial = actorMaterial('#f9e2af');
   private props = new Map<string, { m: THREE.Mesh; fade: number; ring: THREE.Mesh }>();
   private sirens = new Map<string, { m: THREE.Mesh; lamp: THREE.Mesh; mat: THREE.MeshBasicMaterial }>();
   private laserGeo = new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0);
@@ -76,6 +77,7 @@ export class Scene3D {
     this.scene.add(k, k.target, new THREE.HemisphereLight(0xb4c4ff, 0x2a2438, 0.22), this.dyn, this.fx.group);
     for (let i = 0; i < 3; i++) { const l = new THREE.PointLight(0xffd27a, 0, 380, 1.3); this.flashes.push(l); this.dyn.add(l); }
     this.dyn.add(this.alarmLight, this.player.root);
+    this.propDim.u.uGhost.value = 0.65; this.propDim.u.uFade.value = 0.7;
     const bg = new THREE.BoxGeometry(1, 1, 1);
     this.bulletMesh = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 6.2, 3.2) }), 40);
     this.enemyMesh = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ color: 0xffffff }), 120);
@@ -103,8 +105,10 @@ export class Scene3D {
     this.key.color.set(m.key);
     const g = this.engine.u; g.uExposure.value = m.exposure; g.uLift.value.set(...m.lift); g.uGain.value.set(...m.gain); g.uSat.value = m.sat;
     this.fx.setRoom(m, r.w * TILE, r.h * TILE, b.floorY);
-    this.camInit = false; this.last.init = false;
+    this.camInit = false; this.last.init = false; monday.value = 1;
   }
+  /** 옥상 전광판의 진짜 시각 (다섯 글자까지) */
+  cityClock(text: string) { cityClock(text); }
 
   /** 화면 좌표 → 시뮬레이션 좌표 (z=0 평면) */
   screenToWorld(sx: number, sy: number, w: number, h: number) { const q = this.engine.toWorld(sx / w, sy / h); return { x: q.x, y: -q.y }; }
@@ -130,13 +134,14 @@ export class Scene3D {
     if (dt > 0) { L.vx = damp(L.vx, (px - L.x) / Math.max(dt, 1e-3) / (pdt / dt), 24, dt); L.vy = damp(L.vy, -(py - L.y) / Math.max(dt, 1e-3) / (pdt / dt), 30, dt); }
     L.x = px; L.y = py;
     f.face = Math.cos(aim) >= 0 ? 1 : -1; f.vx = L.vx; f.vy = L.vy; f.ground = s.p.ground; f.crouch = s.p.crouch; f.aim = aim; f.grab = s.p.melee; f.hp = s.p.hp / PLAYER.hp;
-    f.fired = ev.includes('fire') || ev.includes('jam'); f.hurt = ev.includes('hit'); f.alert = 2; f.magIn = s.gun.magIn; f.grip = s.gun.grip;
+    f.fired = ev.includes('fire') || ev.includes('jam'); f.hurt = ev.includes('hit'); f.alert = 2; f.magIn = s.gun.magIn; f.grip = s.gun.grip; f.open = s.gun.open; f.wall = this.rayLen(px, py - (s.p.crouch ? 18 : 36), aim, 60);
     f.act = ev.includes('eject') ? 'eject' : ev.includes('insert') ? 'insert' : ev.some(e => e === 'rack' || e === 'rack-waste' || e === 'unjam') ? 'rack' : ev.includes('grab') ? 'grab' : null;
     const P = this.player; P.root.position.set(snap(px), snap(-py), 0);
-    if (s.dead) { this.deadT = Math.min(1, this.deadT + pdt / 0.9); P.die(this.deadT, this.deadDir, pdt, this.time); }
-    else { this.deadT = 0; P.update(f, pdt, this.time); }
-    if (f.hurt) this.deadDir = s.bullets.find(q => q.enemy)?.vx ?? 0 > 0 ? 1 : -1;
-    const pu = P.mat.u; pu.uFlash.value.set(1, 0.35, 0.4, s.p.hurt && !s.dead && Math.floor(now / 90) % 2 ? 0.5 : 0);
+    // 쓰러짐: 무너지고 → 조각으로 흩어지고 → 되살아나면 조각이 다시 모인다
+    if (s.dead) { this.deadT += dt; P.die(Math.min(1, this.deadT / 0.9), this.deadDir, pdt, this.time); this.gather = 1; }
+    else { this.deadT = 0; this.gather = Math.max(0, this.gather - dt / 0.35); P.update(f, pdt, this.time); }
+    if (f.hurt) { const q = prev?.bullets.filter(k => k.enemy).sort((a, c) => Math.hypot(a.x - px, a.y - py) - Math.hypot(c.x - px, c.y - py))[0]; this.deadDir = (q?.vx ?? -f.face) > 0 ? 1 : -1; }
+    const pu = P.mat.u; pu.uDissolve.value = s.dead ? Math.max(0, Math.min(1, (this.deadT - 0.75) / 0.5)) : this.gather * 0.9; pu.uFlash.value.set(1, 0.35, 0.4, s.p.hurt && !s.dead && Math.floor(now / 90) % 2 ? 0.5 : 0);
     b.baker.probe(px, -py + 34, 0, this.lit, pu.uCube.value); pu.uRim.value.set(mood.rim).multiplyScalar(mood.rimPower * (0.4 + 0.6 * this.lit));
     if (s.p.ground && !L.ground) this.fx.dust(px, -py, 8);
     L.ground = s.p.ground;
@@ -155,8 +160,8 @@ export class Scene3D {
     // 총구 화염 · 맞은 자리
     for (const q of s.flashes) {
       const l = this.flashes.find(x => x.intensity < 6) ?? this.flashes[0]; l.color.setHex(q.enemy ? 0xff7a4a : 0xffcf80); l.intensity = q.enemy ? 420 : 900;
-      if (q.enemy) { const a = this.nearest(q.x, q.y); const at = a ? a.m.muzzle(this.tmp) : this.tmp.set(q.x, -q.y, 6); if (a) a.f.fired = true; l.position.copy(at).setZ(at.z + 22); this.fx.muzzle(at.x, at.y, at.z, a?.f.aim ?? 0, true); }
-      else { const at = P.muzzle(this.tmp); l.position.copy(at).setZ(at.z + 22); this.fx.muzzle(at.x, at.y, at.z, aim, false); this.fx.casing(at.x - Math.cos(aim) * 14, at.y + 2, at.z + 2, f.face); this.kick.set(-Math.cos(aim) * 5, Math.sin(aim) * 5); this.shake = Math.max(this.shake, 2.4); }
+      if (q.enemy) { const a = this.nearest(q.x, q.y); const at = (a ? a.m.muzzle(this.tmp) : this.tmp.set(q.x, -q.y, 0)).setZ(0); if (a) a.f.fired = true; l.position.copy(at).setZ(at.z + 22); this.fx.muzzle(at.x, at.y, at.z, a?.f.aim ?? 0, true); }
+      else { const at = P.muzzle(this.tmp).setZ(0); l.position.copy(at).setZ(at.z + 22); this.fx.muzzle(at.x, at.y, at.z, aim, false); this.fx.casing(at.x - Math.cos(aim) * 7, at.y + Math.sin(aim) * 7 + 2, 2, f.face); this.kick.set(-Math.cos(aim) * 5, Math.sin(aim) * 5); this.shake = Math.max(this.shake, 2.4); }
     }
     for (const i of s.impacts) {
       const near = this.nearest(i.x, i.y), a = Math.atan2(py - 36 - i.y, px - i.x);
@@ -168,6 +173,8 @@ export class Scene3D {
     for (const l of this.flashes) l.intensity *= Math.pow(0.0006, dt);
     this.hurt = Math.max(s.p.hp <= 1 && !s.dead ? 0.16 + 0.05 * Math.sin(now / 320) : 0, this.hurt - dt * 1.8);
 
+    // 월요일 아침이 데려온 아침놀은 돌려보내면 꺼진다
+    monday.value = damp(monday.value, s.boss ? 1 : 0, 1.2, dt);
     this.fx.update(gdt, this.time, this.lit, this.camLook);
     this.slow += ((s.slowmo ? 1 : 0) - this.slow) * Math.min(1, dt * 7);
     this.moveCamera(px, py, aim, dt, mood.keyPower);
@@ -175,7 +182,7 @@ export class Scene3D {
     this.engine.bloom = 0.5 + 0.3 * this.slow;
     this.engine.render(mood.reflect > 0 ? { y: b.floorY, k: mood.reflect, hide: b.hide } : null);
   }
-  private deadT = 0; private deadDir: 1 | -1 = -1;
+  private deadT = 0; private gather = 0; private deadDir: 1 | -1 = -1;
 
   private nearest(x: number, y: number): Actor | null {
     let best: Actor | null = null, bd = 90; for (const a of this.actors.values()) { if (a.dying > 0) continue; const d = Math.hypot(a.x - x, a.y - ENEMY[a.kind as never as keyof typeof ENEMY].h * 0.6 - y); if (d < bd) { bd = d; best = a; } } return best;
@@ -190,7 +197,7 @@ export class Scene3D {
       const p0 = before.get(e.id) ?? e, far = Math.hypot(p0.x - e.x, p0.y - e.y) > 60, x = far ? e.x : lerp(p0.x, e.x), y = far ? e.y : lerp(p0.y, e.y), f = a.f, d = ENEMY[e.kind];
       if (dt > 0 && !far) { const k = Math.max(gdt, 1e-3); a.vx = damp(a.vx, (x - a.x) / k, 16, dt); a.vy = damp(a.vy, -(y - a.y) / k, 16, dt); }
       a.x = x; a.y = y;
-      f.face = e.dir; f.vx = a.vx; f.vy = a.vy; f.aim = e.aim; f.alert = e.aim !== null ? 2 : e.alert ? 1 : 0; f.hurt = e.hp < a.hp; f.hp = e.hp; f.vuln = e.vuln; f.phase = e.phase; f.grab = e.grabbed;
+      f.face = e.dir; f.vx = a.vx; f.vy = a.vy; f.aim = e.aim; f.alert = e.aim !== null ? 2 : e.alert ? 1 : 0; f.hurt = e.hp < a.hp; f.hp = e.hp; f.vuln = e.vuln; f.phase = e.phase; f.grab = e.grabbed; f.summon = !!d.boss && ev.includes('summon');
       if (f.hurt) a.flash = 1; a.hp = e.hp;
       a.m.root.position.set(snap(x), snap(-y), 0);
       a.m.update(f, gdt, this.time); f.fired = false;
@@ -202,14 +209,14 @@ export class Scene3D {
       // 조준선: 쏘기 전에 빨갛게 보인다. 쏘기 직전일수록 또렷하다
       a.laser.visible = e.aim !== null;
       if (e.aim !== null) {
-        const from = a.m.muzzle(this.tmp), len = this.rayLen(from.x, -from.y, e.aim), w = d.boss ? PX * 2 : PX;
+        const from = a.m.muzzle(this.tmp).setZ(0), len = this.rayLen(from.x, -from.y, e.aim), w = d.boss ? PX * 2 : PX;
         a.laser.position.copy(from).setZ(from.z + 1); a.laser.rotation.z = -e.aim; a.laser.scale.set(len, w, 1);
         (a.laser.material as THREE.MeshBasicMaterial).opacity = (0.55 + 0.25 * Math.sin(now / 45)) * (0.45 + 0.55 * vis);
       }
     }
     for (const [id, a] of this.actors) if (!seen.has(id)) {
       const D = DIE_TIME[a.kind] ?? DIE;
-      if (a.dying === 0) { a.dir = this.last.x < a.x ? 1 : -1; const d = ENEMY[a.kind as keyof typeof ENEMY]; this.fx.burst(a.x, -a.y, d.w * 1.6, d.h, HUE[a.kind] ?? '#ffffff', a.dir, d.boss ? 160 : 42); a.laser.visible = false; a.flash = 1; if (!ev.includes('boss-down')) this.shake = Math.max(this.shake, 4); }
+      if (a.dying === 0) { a.dir = this.last.x < a.x ? 1 : -1; const d = ENEMY[a.kind as keyof typeof ENEMY]; this.fx.burst(a.x, -a.y, d.w * 1.6, d.h, HUE[a.kind] ?? '#ffffff', a.dir, a.kind === 'monolith' ? 40 : d.boss ? 160 : 42); a.laser.visible = false; a.flash = 1; if (!ev.includes('boss-down')) this.shake = Math.max(this.shake, 4); }
       a.dying += gdt / D; a.flash = Math.max(0, a.flash - dt * 9);
       if (a.dying >= 1) { this.drop(a); this.actors.delete(id); continue; }
       a.m.die(a.dying, a.dir, gdt, this.time);
@@ -240,8 +247,8 @@ export class Scene3D {
     const put = (key: string, geo: THREE.BufferGeometry, x: number, y: number, vis: boolean, ring: number, spin: boolean) => {
       seen.add(key); let p = this.props.get(key);
       if (!p) { const m = new THREE.Mesh(geo, this.propMat); m.castShadow = true; const rm = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: ring, map: this.dotTex, transparent: true, opacity: 0, depthWrite: false, ...ADD })); rm.rotation.x = -Math.PI / 2; p = { m, fade: 0, ring: rm }; this.props.set(key, p); this.dyn.add(m, rm); }
-      p.fade = damp(p.fade, vis ? 1 : 0.4, 10, dt); p.m.scale.setScalar(p.fade > 0.9 ? 1 : p.fade); p.m.position.set(snap(x), snap(-y + (spin ? 3 + Math.sin(now / 420 + x) * 1.6 : 0)), 4);
-      p.ring.position.set(x, -y + 0.7, 4); p.ring.scale.set(52, 30, 1); (p.ring.material as THREE.MeshBasicMaterial).opacity = (0.5 + 0.2 * Math.sin(now / 260 + x)) * p.fade;
+      p.fade = damp(p.fade, 1, 12, dt); p.m.scale.setScalar(p.fade > 0.9 ? 1 : p.fade); p.m.material = vis ? this.propMat : this.propDim; // 가려진 것은 신호처럼 흐리게 p.m.position.set(snap(x), snap(-y + (spin ? 3 + Math.sin(now / 420 + x) * 1.6 : 0)), 4);
+      p.ring.position.set(x, -y + 0.7, 4); p.ring.scale.set(52, 30, 1); (p.ring.material as THREE.MeshBasicMaterial).opacity = (0.5 + 0.2 * Math.sin(now / 260 + x)) * p.fade * (vis ? 1 : 0.35);
     };
     for (const g of s.mags) put(`m${g.id}`, this.magGeo, g.x, g.y, g.seen, 0xf9e2af, true);
     for (const it of s.items) put(`i${it.id}`, this.cupGeo, it.x, it.y, it.seen, 0xfab387, false);
@@ -249,7 +256,7 @@ export class Scene3D {
     let ring = false; const keep = new Set<string>();
     for (const a of s.sirens) {
       const key = `${a.x},${a.y}`; keep.add(key); let v = this.sirens.get(key);
-      if (!v) { const mat = new THREE.MeshBasicMaterial(), m = new THREE.Mesh(this.sirenGeo, this.propMat), lamp = new THREE.Mesh(new THREE.SphereGeometry(5.4, 14, 10), mat); m.position.set(a.x, -a.y, 0); lamp.position.set(a.x, -a.y + 1, 7); v = { m, lamp, mat }; this.sirens.set(key, v); this.dyn.add(m, lamp); }
+      if (!v) { const mat = new THREE.MeshBasicMaterial(), m = new THREE.Mesh(this.sirenGeo, this.propMat), lamp = new THREE.Mesh(new THREE.SphereGeometry(5.4, 14, 10), mat); m.position.set(a.x, -a.y, 0); lamp.position.set(a.x, -a.y + 1, 0); v = { m, lamp, mat }; this.sirens.set(key, v); this.dyn.add(m, lamp); }
       const on = a.alive && a.t >= 0, blink = on && Math.floor(now / 140) % 2 === 0;
       v.mat.color.setRGB(1, 0.12, 0.2).multiplyScalar(!a.alive ? 0.04 : on ? (blink ? 9 : 1.2) : 0.9);
       if (on) { ring = true; this.alarmLight.position.set(a.x + Math.cos(now / 160) * 40, -a.y, 50); this.alarmLight.intensity = blink ? 520 : 120; }
@@ -293,10 +300,10 @@ export class Scene3D {
   }
 
   /** 조준선이 벽에 닿는 길이 (지형은 모두에게 보이는 정보) */
-  private rayLen(x: number, y: number, ang: number) {
+  private rayLen(x: number, y: number, ang: number, max = RAY_MAX) {
     const r = this.room!, cx = Math.cos(ang), cy = Math.sin(ang);
-    for (let d = 0; d < RAY_MAX; d += 5) { const tx = Math.floor((x + cx * d) / TILE), ty = Math.floor((y + cy * d) / TILE); if (tx < 0 || ty < 0 || tx >= r.w || ty >= r.h) return d; const v = this.tiles[ty * r.w + tx]; if (v === 1 || v === 2) return d; }
-    return RAY_MAX;
+    for (let d = 0; d < max; d += 5) { const tx = Math.floor((x + cx * d) / TILE), ty = Math.floor((y + cy * d) / TILE); if (tx < 0 || ty < 0 || tx >= r.w || ty >= r.h) return d; const v = this.tiles[ty * r.w + tx]; if (v === 1 || v === 2) return d; }
+    return max;
   }
 }
 

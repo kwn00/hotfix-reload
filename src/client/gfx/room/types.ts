@@ -57,7 +57,7 @@ export interface Dress {
 }
 /** 막힌 것 하나: x0 왼쪽 · y0 바닥 쪽 · w · h (px). tx · ty = 왼쪽 위 타일 */
 export interface SolidBox { kind: 'platform' | 'column' | 'hang' | 'desk'; tall: boolean; tx: number; ty: number; x0: number; y0: number; w: number; h: number; cx: number; cy: number }
-export type SkyKind = 'night' | 'late' | 'predawn' | 'dawn';
+export type SkyKind = 'night' | 'late' | 'predawn' | 'violet' | 'dawn' | 'moon' | 'roof';
 
 /** 꾸밈이 쓰는 도구. 좌표는 세계 좌표 (x 오른쪽, y 위: 바닥이 floorY, z 앞쪽) */
 export interface DressCtx {

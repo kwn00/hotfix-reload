@@ -69,6 +69,10 @@ export interface BuiltRoom {
 let glassMat: THREE.MeshStandardMaterial | null = null;
 const plainGlass = () => (glassMat ??= new THREE.MeshStandardMaterial({ color: 0xa8d8ea, transparent: true, opacity: 0.2, roughness: 0.06, metalness: 0, envMapIntensity: 2.2, depthWrite: false, side: THREE.DoubleSide, ...OVER }));
 
+let paneMat: THREE.MeshStandardMaterial | null = null;
+/** 창의 유리: 하늘의 검정이 뜨지 않게 아주 옅게 */
+const paneGlass = () => (paneMat ??= Object.assign(plainGlass().clone(), { opacity: 0.07 }));
+
 export function buildRoom(r: RoomMsg, dress: Dress): BuiltRoom {
   const tiles = Uint8Array.from(r.tiles, c => Number(c));
   const W = r.w * TILE, H = r.h * TILE, floorY = -(r.h - 1) * TILE, ceilY = -TILE, D = FRONT_Z - BACK_Z, MZ = (FRONT_Z + BACK_Z) / 2;
@@ -97,12 +101,14 @@ export function buildRoom(r: RoomMsg, dress: Dress): BuiltRoom {
       }
     }
     // 걸레받이 · 띠
-    plain.box(W, 9, 3, W / 2, floorY + 4.5, BACK_Z + 1.5, trim).box(W, 2, 2, W / 2, floorY + 100, BACK_Z + 1, trim).box(W, 5, 5, W / 2, ceilY - 2.5, BACK_Z + 2.5, trim);
+    plain.box(W, 9, 3, W / 2, floorY + 4.5, BACK_Z + 1.5, trim).box(W, 5, 5, W / 2, ceilY - 2.5, BACK_Z + 2.5, trim);
+    // 허리 띠는 창이 있는 곳에서 끊는다
+    let from = 0; for (const [a, b] of [...wins.filter(w => w.y < 102 && w.y + w.h > 98).map(w => [w.x, w.x + w.w]), [W, W]].sort((p, q) => p[0] - q[0])) { if (a > from) plain.box(a - from, 2, 2, (from + a) / 2, floorY + 100, BACK_Z + 1, trim); from = Math.max(from, b); }
     for (const w of wins) {
       const cx = w.x + w.w / 2, cy = floorY + w.y + w.h / 2, F: Mat = { c: '#191a26', rough: 0.45, metal: 0.6 };
       for (const s of [-1, 1]) plain.box(4, w.h + 6, 16, cx + s * (w.w / 2 + 1), cy, BACK_Z - 4, F).box(w.w + 6, 4, 16, cx, cy + s * (w.h / 2 + 1), BACK_Z - 4, F);
       plain.box(w.w + 14, 3, 14, cx, floorY + w.y - 3, BACK_Z + 6, trim, { r: 0.8 });
-      for (let i = 1; i < Math.round(w.w / 48); i++) plain.box(2.4, w.h, 6, w.x + (w.w * i) / Math.round(w.w / 48), cy, BACK_Z - 6, F);
+      const n = Math.max(1, Math.round(w.w / (w.w > 100 ? 96 : 48))); for (let i = 1; i < n; i++) plain.box(2.4, w.h, 6, w.x + (w.w * i) / n, cy, BACK_Z - 6, F);
       glass.plane(w.w, w.h, cx, cy, BACK_Z - 7, { c: '#9cc6e8' });
     }
   }
@@ -204,7 +210,7 @@ export function buildRoom(r: RoomMsg, dress: Dress): BuiltRoom {
   }
   if (!sign.empty) { const sm = staticMaterial({ map: atlas.texture(), alphaTest: 0.35, side: THREE.DoubleSide }); trash.push(sm); put(sign, sm, true); }
   trash.push(atlas);
-  put(glass, plainGlass(), false, 2);
+  put(glass, paneGlass(), false, 2);
   const gm = glowMaterial(); trash.push(gm); const gl = put(glow, gm, false, 4); if (gl) hide.push(gl);
 
   return { group, baker, dress, glass: glassTiles, door, switches, floorY, hide, dispose() { for (const t of trash) t.dispose(); group.clear(); } };

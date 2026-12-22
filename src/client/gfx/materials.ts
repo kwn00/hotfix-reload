@@ -182,7 +182,7 @@ function patch(mat: THREE.MeshStandardMaterial, f: Flavor) {
         // 가려진 적: 윤곽만 떠오르는 신호처럼 (헤드폰의 온콜 앱이 잡은 신호)
         if ( uGhost > 0.0 ) {
           float ln = 0.55 + 0.45 * sin( vWP.y * 1.6 - uTime * 5.0 );
-          vec3 gh = uEdge * ( 0.10 + 0.9 * hrF ) * ln;
+          vec3 gh = uEdge * ( 0.22 + 0.8 * hrF ) * ln + totalEmissiveRadiance * 0.7; // 눈은 남는다
           outgoingLight = mix( outgoingLight, gh, uGhost );
         }
         if ( uDissolve > 0.0 ) outgoingLight += uEdge * 5.0 * smoothstep( 0.16, 0.0, hrD );
@@ -246,7 +246,7 @@ export function glowMaterial() {
           float e = 1.0 - abs( q.x ); a = smoothstep( 0.0, 0.55, e ) * pow( clamp( vUv.y, 0.0, 1.0 ), 1.35 );
           a *= 0.72 + 0.56 * texture2D( uNoise, vWP.xy / 420.0 + vec2( uTime * 0.006, uTime * 0.012 ) ).g; // 먼지가 흐르는 결
         } else { a = ( 1.0 - q.y * q.y ) * smoothstep( 0.0, 0.25, 1.0 - abs( q.x ) ); }
-        float k = vMat.w < 0.0 ? uLit : 1.0;
+        float k = vMat.w < 0.0 ? uLit : vMat.w > 0.0 ? smoothstep( -0.25, 0.1, sin( uTime * vMat.w + floor( vWP.x * 0.02 ) * 2.4 ) ) : 1.0;
         gl_FragColor = vec4( vC * vMat.z * a * k, 1.0 );
       }`,
   });

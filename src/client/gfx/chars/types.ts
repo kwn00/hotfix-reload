@@ -25,8 +25,12 @@ export interface CharFrame {
   act: 'eject' | 'insert' | 'rack' | 'grab' | null;
   /** 탄창이 꽂혔는가 · 손에 탄창을 쥐었는가 (플레이어) */
   magIn: boolean; grip: boolean;
+  /** 슬라이드가 뒤로 멈췄는가 · 겨누는 쪽의 막힌 곳까지의 거리 px (플레이어) */
+  open: boolean; wall: number;
+  /** 이번 프레임에 졸개를 불렀는가 (보스) */
+  summon: boolean;
 }
-export const IDLE_FRAME: CharFrame = { face: 1, vx: 0, vy: 0, ground: true, crouch: false, aim: null, fired: false, hurt: false, grab: false, alert: 0, hp: 1, vuln: true, phase: '', act: null, magIn: true, grip: false };
+export const IDLE_FRAME: CharFrame = { face: 1, vx: 0, vy: 0, ground: true, crouch: false, aim: null, fired: false, hurt: false, grab: false, alert: 0, hp: 1, vuln: true, phase: '', act: null, magIn: true, grip: false, open: false, wall: 999, summon: false };
 
 export interface CharModel {
   /** 발 가운데가 원점인 그룹 (+y 위). 자리는 화면이 정하고, 도는 것(yaw)과 자세는 모형이 정한다 */
