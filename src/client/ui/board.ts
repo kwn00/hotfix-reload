@@ -104,11 +104,12 @@ export function openBoard(o: BoardOpts, data: Ranks): BoardView {
   const d = new Dialog(M.title, { cls: 'board' });
   const sum = el('p.sum'), head = el('div.bcols', el('div.br', ...Object.entries(COLS).flatMap(([k, t]) => k === 'name' ? [el('i'), el('span.nm', t), el('i')] : [el('span', t)]))), list = el('div.blist');
   const blank = el('div.bempty'), line1 = el('p'), more = el('span'), tip = el('span.tip'), line2 = el('p', more, tip), about = el('div.cmp', line1, line2), before = el('p.bnote'), note = el('p.bnote.mine');
-  const sign = button(B.sign, () => openName()), how = button(B.how, () => { stop(); openHow(); }), watch = button(B.watch, () => { if (!film) see(all[sel]); else if (performance.now() - asked > CALM && !twice) stop(); }), retry = button(B.retry, () => { shut.focus(); void load(true); }), shut = button(B.close, () => d.close());
+  const sign = button(B.sign, () => openName()), how = button(B.how, () => { stop(); first = -1; openHow(); }), watch = button(B.watch, () => { if (twice || performance.now() - asked < CALM) return; if (!film) see(all[sel]); else { asked = performance.now(); stop(); } }), retry = button(B.retry, () => { shut.focus(); void load(true); }), shut = button(B.close, () => d.close());
   watch.addEventListener('click', e => { twice = e.detail > 1; }, true); const btns = el('div.btns', el('div.left', sign, how), retry, watch, shut); btns.dataset.row = '1'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', M.title); blank.setAttribute('role', 'status'); note.setAttribute('role', 'status'); tip.setAttribute('role', 'status');
   let board: Board | null = null, all: BoardRow[] = [], els: HTMLButtonElement[] = [], sel = 0, turn = 0, stale = false, since = 0;
   /** 지금 가져오는 판(BoardRow.film). job = 몇 번째 청한 것인가: 그만둔 것의 답은 버린다 */
-  let film: string | null = null, job = 0, /** 청한 때 · 지금 누른 것이 두 번 누르기의 두 번째인가: 줄처럼 단추를 두 번 누른 손이 '그만두기'까지 누르지 않게 */ asked = 0, twice = false, /** 창이 닫힌 뒤에 할 일 */ then: (() => void) | null = null;
+  let film: string | null = null, job = 0, /** 청하거나 단추로 그만둔 때 · 지금 누른 것이 두 번 누르기의 두 번째인가: 줄처럼 단추를 두 번 누른 손이 '그만두기'까지 누르거나, 그만둔 것을 도로 청하지 않게 */ asked = 0, twice = false,
+    /** 마우스로 한 번 누른 줄 (두 번째를 기다린다). 다른 창을 열면 잊는다: 그 창의 단추를 두 번 누른 손이 밑의 줄에 떨어져도 '그 줄을 두 번 누른 것'이 아니다 */ first = -1, /** 창이 닫힌 뒤에 할 일 */ then: (() => void) | null = null;
 
   /** 줄이 놓인 자리. 내 줄은 끝에 붙어 있을 수 있어 offsetTop 을 믿을 수 없다: 줄의 높이가 모두 같으니 차례로 센다 */
   const topOf = (i: number) => Array.from(list.children).indexOf(els[i]) * els[i].getBoundingClientRect().height;
@@ -122,7 +123,7 @@ export function openBoard(o: BoardOpts, data: Ranks): BoardView {
   };
   const stop = () => { if (!film) return; film = null; job++; tell(''); tools(); };
   const see = (r: BoardRow | undefined) => {
-    if (!r?.film || film) return; if (o.cleared || r.me || warned) { void bring(r, r.film); return; }
+    if (!r?.film || film) return; first = -1; if (o.cleared || r.me || warned) { void bring(r, r.film); return; }
     ask(F.ask, [F.rooms, F.story], [{ label: B.watch, on: () => { warned = true; void bring(r, r.film!); }, go: true }, { label: F.later, on: () => { /* 그대로 */ } }]);
   };
   /** 줄에서 Enter · 두 번 누르기 */
@@ -156,7 +157,7 @@ export function openBoard(o: BoardOpts, data: Ranks): BoardView {
     const gap = () => { const g = el('div.br.gap', M.more); g.setAttribute('aria-hidden', 'true'); return g; }, rest = (all.at(-1)?.place ?? 0) < b.total && all.length < b.total;
     list.replaceChildren(...els.slice(0, b.rows.length), ...(cut(b) ? [gap()] : []), ...els.slice(b.rows.length), ...(rest ? [gap()] : [])); show(head, true); show(list, true); show(about, true); show(blank, false);
     // 지나가는 마우스로는 고르지 않는다: 고른 줄에서 [다시 보기]까지 가는 길에 다른 줄로 바뀐다. 두 번 누르면 처음 누른 줄의 판이다 (내 줄을 누르면 표가 움직여 두 번째는 다른 줄에 떨어진다)
-    let first = -1; els.forEach((e, i) => {
+    first = -1; els.forEach((e, i) => {
       e.addEventListener('focus', () => { if (sel !== i) pick(i); });
       // 묻는 창의 단추를 두 번 누른 손이 그 밑의 줄까지 고르지 않게 (고르는 것은 누르는 순간의 초점이라 여기서 막는다)
       e.addEventListener('mousedown', ev => { if (ev.detail > 1 && first < 0) ev.preventDefault(); });
@@ -176,7 +177,7 @@ export function openBoard(o: BoardOpts, data: Ranks): BoardView {
     if (board) { stale = true; notes(); return; } // 먼저 본 표는 그대로 둔다
     say(S[a.kind], S[`${a.kind}.more`]); show(retry, true); if (mine()) retry.focus();
   };
-  const openName = () => { stop(); openSign({
+  const openName = () => { stop(); first = -1; openSign({
     mine: data.myName(), me: board?.me ?? null, put: data.putName, onName: r => { o.onName?.(r.kind === 'ok' ? r.me : board?.me ?? null); notes(); if (r.kind === 'ok') void load(); },
     onClose: () => els[Math.max(0, all.findIndex(r => r.me))]?.focus(), // 이름을 적은 Enter 의 다음 Enter 가 이름 창을 다시 열지 않게, 단추가 아니라 내 줄로
   }); };

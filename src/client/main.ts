@@ -441,7 +441,7 @@ function simulate(raw: number) {
 
 let last = performance.now(), learnedAt = 0, later: UiSound[] = [];
 function frame(now: number) {
-  requestAnimationFrame(frame); const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, raw); last = now;
+  requestAnimationFrame(frame); const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, raw), moving = !!job; last = now; // moving: 이 프레임에 다른 자리로 옮기는 중이었는가 (도착하는 프레임까지)
   // 다시 보기에서 방을 새로 세운 프레임은 세지 않는다: → 를 잇달아 누르면 느린 기계로 보고, 그 뒤의 진짜 판까지 화질이 내려간다
   if (settings.quality === 'auto' && !document.hidden && !(mode === 'film' && (job || rest > 0)) && auto.add(raw * 1000, mode === 'play' || mode === 'practice' || mode === 'film')) scene.setQuality(auto.level);
   if (mode === 'play' || mode === 'practice') simulate(raw); else if (mode === 'hold') holdFrame(Math.min(raw, 0.25)); else if (mode === 'film') filmFrame(raw);
@@ -451,8 +451,8 @@ function frame(now: number) {
   else game(dt, now);
   // 소리는 어느 화면에서나 한 프레임에 한 번. 보스 카드의 소리는 그 방을 한 번 알린 뒤에 낸다
   const s = sim();
-  // 다시 보기: 4배속과 옮기는 중에는 효과음 없이 깔림만 낸다 (발소리 · 총소리를 다 내면 시끄럽기만 하다)
-  const rush = !!film && (bar.speed > 2 || !!job), back = mode === 'hold' && hold?.kind === 'respawn' && hold.t === 0, // 되살아난 그 프레임: 틱은 멈췄지만 되살아나는 소리는 내야 한다
+  // 다시 보기: 4배속과 옮기는 중에는 효과음 없이 깔림만 낸다 (발소리 · 총소리를 다 내면 시끄럽기만 하다). 도착한 프레임도: 떠난 자리와 견줘 착지 · 되살아나는 소리가 난다
+  const rush = !!film && (bar.speed > 2 || moving || !!job), back = mode === 'hold' && hold?.kind === 'respawn' && hold.t === 0, // 되살아난 그 프레임: 틱은 멈췄지만 되살아나는 소리는 내야 한다
     as: Mode = !film ? (back ? 'play' : mode) : bar.paused ? 'pause' : rush ? 'hold' : 'play'; if (rush) { events = []; flashes = []; impacts = []; }
   const heard = s && { ...s.snap, events: events as SnapMsg['events'], flashes, impacts };
   audio.frame({ mode: as, room: s?.room ?? null, s: heard, prev: s?.prev ?? null, events, dt: raw });

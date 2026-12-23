@@ -295,8 +295,9 @@
 [data-mode='film'] .safe { top: calc(var(--strip) + var(--p) * 7); }
 [data-mode='film'] .bossbar { top: calc(var(--strip) + var(--p) * 38); }
 [data-mode='film'] .console.narrow { top: calc(var(--strip) + var(--p) * 66); }
-/* 막대가 위에 있으면 쓰러짐 띠는 화면 틀(몸 · 시계) 바로 아래로, 낮게: 시계도 쓰러진 사람도 덮지 않는다 */
+/* 막대가 위에 있으면 쓰러짐 띠는 화면 틀(몸 · 시계) 바로 아래로, 낮게: 시계는 덮지 않고, 바닥에 쓰러진 사람도 대개 덮지 않는다. 겹치는 보스 막대는 그동안 감춘다 */
 #ui:has(.film.top) .down { top: max(calc(50vh - var(--band) / 2 - var(--p) * 34), calc(var(--strip) + var(--p) * 45)); }
 #ui:has(.film.top) .down .spr { display: none; }
+#ui:has(.film.top):has(.down:not(.hidden)) .bossbar { visibility: hidden; }
 /* 콘솔은 남은 탄(Q)을 볼 때만 보인다 */
 [data-mode='film'] .console:not(.checking) { display: none; }
