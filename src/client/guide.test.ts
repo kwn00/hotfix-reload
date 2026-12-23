@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Guide, hides, Junk, LEARNED, STAY, type Hint } from './guide.ts';
-import { clear, eChest, ENEMY, enterRoom, IDLE, makeEnemy, newGame, solid, step, TICK, TILE, type Enemy, type EnemyKind, type Input, type State } from '../shared/game.ts';
+import { AGAIN, Guide, hides, Junk, LEARNED, RELOOT, STAY, STUCK_FALLS, type Hint } from './guide.ts';
+import { clear, eChest, ENEMY, enterRoom, IDLE, interactTarget, makeEnemy, mulberry32, newGame, pGun, solid, step, TICK, TILE, visible, type Enemy, type EnemyKind, type Input, type State } from '../shared/game.ts';
+import { BOSS_KINDS, ROOMS, parseRoom } from '../shared/level.ts';
 import { roomMsg, snapshot } from '../shared/protocol.ts';
 
 const dt = 1 / 30;
@@ -25,7 +26,7 @@ test('총이 막혔을 때: 지금 눌러야 할 키 하나를 말한다', () =>
   s.gun.slots[0] = null; s.gun.grip = 8; assert.deepEqual(hint(g, s, ['grab'])!.keys, ['F']);
   s.gun.grip = null; s.gun.mag = 8; const r = hint(g, s, ['insert'])!; assert.deepEqual(r.keys, ['Space']); assert.equal(r.tone, 'warn');
   s.gun.open = false; s.gun.chamber = true; assert.equal(hint(g, s, ['rack']), null, '당겼으면 당기라는 말은 곧바로 사라진다'); assert.equal(g.done.rack, 1);
-  s.gun.mag = null; s.gun.slots = [null, null, null, null]; assert.equal(hint(g, s)!.id, 'floor');
+  s.gun.mag = null; s.gun.slots = [null, null, null, null]; s.mags = [{ id: 90, x: 500, y: 352, rounds: 3 }]; assert.equal(hint(g, s)!.id, 'floor');
 });
 
 test('약실에 탄이 남았을 수 있으면 당기라고 단정하지 않는다', () => {
@@ -145,7 +146,7 @@ test('뺀 빈 탄창은 줍기를 권하지 않는다. 장전하는 동안에는
   assert.ok(!j.has(1) && j.has(2)); s.gun.mag = 8; assert.equal(look(), false, '아직 당기지 않았다'); s.gun.open = false; assert.ok(look()); s.mags = s.mags.filter(m => m.id === 2); assert.equal(look(), false, '빈 탄창뿐이다');
   s.gun.mag = null; drop(3); look(); assert.ok(!j.has(3), '닫힌 총에서 뺀 것은 비었는지 모른다'); s.gun.slots = [null, null, null, null]; assert.ok(look(), '남은 탄창이 없으면 줍는다');
   s.mags = s.mags.filter(m => m.id === 2); const g = new Guide(); s.gun.mag = 0; s.gun.open = true; s.mags = []; hint(g, s); s.gun.mag = null; drop(4);
-  assert.deepEqual(hint(g, s, ['eject'])!.keys, ['V'], '방금 버린 빈 탄창을 주우라고 하지 않는다');
+  assert.notDeepEqual(hint(g, s, ['eject'])!.keys, ['E'], '방금 버린 빈 탄창을 주우라고 하지 않는다');
 });
 
 test('세 번 해낸 것은 다시 말하지 않는다. 총이 막힌 채 오래 멈춰 있으면 다시 말한다', () => {
@@ -163,4 +164,133 @@ test('도움말 줄이기: 막혔을 때만은 총 이야기만, 끔은 아무 �
 test('방탄 · 모놀리스에 튕기면 까닭을 말한다', () => {
   const s = quiet(newGame(1)); s.enemies = [makeEnemy(s, 'legacy', s.p.x + 300, s.p.y)];
   assert.equal(hint(new Guide(), s, ['ricochet'])!.id, 'armor'); enterRoom(s, 9); assert.equal(hint(new Guide(), s, ['ricochet'])!.id, 'vent');
+});
+
+/** 총 · 칸 · 손이 모두 비었고 바닥에도 탄창이 없다 */
+const broke = (s: State) => { s.gun = { ...s.gun, chamber: false, mag: null, grip: null, slots: [null, null, null, null], open: true }; s.checkpoint = { ...s.gun, slots: [...s.gun.slots] }; s.mags = []; return s; };
+
+test('탄창이 하나도 없을 때: 정말 할 수 있는 것만 말한다. 보스와 드론은 붙잡으라고 하지 않는다', () => {
+  for (const kind of BOSS_KINDS) {
+    const s = newGame(1); enterRoom(s, ROOMS.findIndex(r => r.boss === kind)); broke(s); const b = s.enemies[0], h = hint(new Guide(), s)!;
+    assert.deepEqual([h.text, h.keys], ['탄창이 없어요. 쓰러지면 바닥의 탄창이 다시 놓여요', []]);
+    // 말대로다: 코앞에서 V 를 눌러도 붙잡히지 않고, 쓰러졌다 되살아나면 탄창이 처음 수만큼 놓인다
+    Object.assign(s.p, { x: b.x - 30, y: b.y, hp: 1, invuln: 0 }); step(s, { ...IDLE, melee: true }, TICK); assert.equal(s.p.melee, 0); assert.equal(b.hp, ENEMY[kind].hp);
+    s.dead = TICK / 2; step(s, IDLE, TICK); assert.equal(s.mags.length, parseRoom(ROOMS[s.room]).mags.length); assert.equal(hint(new Guide(), s)!.id, 'floor', '되살아나면 주우라고 한다');
+    // 부른 버그는 붙잡힌다. 드론은 아니다
+    broke(s); s.enemies.push(makeEnemy(s, 'drone', s.p.x + 300, 200)); assert.deepEqual(hint(new Guide(), s)!.keys, []);
+    s.enemies.push(makeEnemy(s, 'bug', s.p.x + 30, s.p.y)); const v = hint(new Guide(), s)!; assert.deepEqual(v.keys, ['V']); assert.match(v.text, /졸개/); step(s, { ...IDLE, melee: true }, TICK); assert.ok(s.p.melee > 0);
+  }
+  // 보통 방: 적이 있으면 제압, 없거나 드론뿐이면 문 (언제나 열려 있다)
+  const s = broke(stand(1, 20)); assert.deepEqual(hint(new Guide(), s)!.keys, ['D']); s.enemies = [makeEnemy(s, 'drone', 900, 200)]; assert.deepEqual(hint(new Guide(), s)!.keys, ['D']);
+  s.enemies = [makeEnemy(s, 'bug', 1200, 352)]; assert.deepEqual(hint(new Guide(), s)!.keys, ['V']);
+  // 급하지 않은 말이라 피하는 법을 가리지 않는다. 막혔을 때만(short)에도 나온다
+  const t = broke(stand(1, 7.8)); aim(t, 'bug', 12 * TILE); assert.equal(hint(new Guide(), t)!.id, 'evade'); assert.equal(hint(new Guide(), t, [], 'short')!.id, 'bare');
+});
+
+test('보스방 앞문: 바닥의 탄창과 빈 칸이 보이면 챙기라고 한다. 탄이 넉넉해도 모자라도 똑같다', () => {
+  const at = (r: number, near = true) => { const s = newGame(1); enterRoom(s, r); s.enemies = []; const m = roomMsg(s), d = m.tiles.indexOf('3'); s.p.x = near ? (d % m.w) * TILE - 90 : 100; s.p.y = (Math.floor(d / m.w) + 2) * TILE; return s; };
+  const all = (r: number) => { const s = at(r); return hint(new Guide(), s)?.id === 'stock'; };
+  assert.deepEqual(ROOMS.map((_, r) => (all(r) ? r + 1 : 0)).filter(Boolean), [4, 9, 14], '보스방의 앞방에서만');
+  const s = at(3), g = new Guide(), h = hint(g, s)!; assert.equal(h.text, '다음 방은 이길 때까지 못 나가요. 남은 탄창을 챙겨요');
+  // 탄 수는 무엇이든 같다 (빈손 · 가득 · 바닥에 빈 탄창)
+  for (const n of [0, 1, 8]) { s.gun = { ...s.gun, chamber: n > 0, mag: n, slots: [n, n, null, null] }; for (const m of s.mags) m.rounds = n; assert.deepEqual(hint(new Guide(), s), h); }
+  s.gun.slots = [8, 8, 8, 8]; assert.equal(hint(new Guide(), s), null, '넣을 칸이 없다'); s.gun.slots = [8, null, null, null];
+  // 방금 내가 뺀 빈 탄창만 남았으면 말하지 않는다
+  s.mags = []; const j = new Guide(); s.gun.open = true; s.gun.mag = 0; hint(j, s); s.gun.mag = null; s.mags = [{ id: 77, x: s.p.x, y: s.p.y, rounds: 0 }]; hint(j, s, ['eject']); s.gun.mag = 8; s.gun.open = false; s.gun.chamber = true; hint(j, s, ['insert']);
+  for (let i = 0; i < 90; i++) assert.notEqual(hint(j, s, i ? [] : ['rack'])?.id, 'stock');
+  // 급한 것이 먼저다 · 줄이거나 끈 사람에게는 말하지 않는다 · 문에서 멀면 조용해진 뒤에
+  const t = at(8); t.gun.jammed = true; assert.equal(hint(new Guide(), t)!.id, 'jam'); t.gun.jammed = false; for (const v of ['short', 'off'] as const) assert.equal(hint(new Guide(), t, [], v), null);
+  const near = t.p.x; aim(t, 'bug', near - 200); assert.equal(hint(new Guide(), t)!.tone, 'danger'); const far = at(8, false), k = new Guide(); assert.equal(hint(k, far), null); for (let i = 0; i < 80; i++) hint(k, far); assert.equal(hint(k, far)!.id, 'stock');
+  // 그 보스를 한 번 이기면 그 앞문에서는 그만 말한다. 그 보스방에서 막히면 다시 말한다
+  const b = newGame(1), w = new Guide(); enterRoom(b, 4); hint(w, b, ['boss-down']); assert.equal(hint(w, at(3)), null); w.reset(); assert.equal(hint(w, at(8))!.id, 'stock');
+  w.again(STUCK_FALLS, 'bug', roomMsg(b), [true]); w.reset(); assert.equal(hint(w, at(3))!.id, 'stock');
+});
+
+test('같은 방에서 두 번째 쓰러지면: 꺼진 피하는 법이 다시 켜지고, 되살아난 뒤 한 줄을 더 말한다', () => {
+  const s = stand(1, 7.8), g = new Guide(), m = roomMsg(s), slots = [true, true, false, false], teach = () => { for (const id of ['evade', 'wide', 'armor', 'slow', 'melee', 'insert', 'door']) g.done[id] = LEARNED; };
+  const aimed = (level: 'full' | 'short' | 'off' = 'full') => { aim(s, 'bug', 12 * TILE); const h = hint(g, s, [], level); s.enemies = []; return h?.id; };
+  teach(); g.again(1, 'bug', m, slots); assert.equal(hint(g, s), null, '한 번은 아무 말도 더하지 않는다'); assert.equal(aimed(), undefined);
+  g.again(2, 'npe', m, slots); const h = hint(g, s)!; assert.deepEqual([h.id, h.text, h.tone, h.now], ['again', AGAIN.npe.text, 'info', undefined]);
+  assert.equal(aimed(), 'evade'); assert.deepEqual([g.done.evade, g.done.insert], [0, LEARNED], '저장되는 배운 것도 되돌아간다. 장전은 그대로');
+  // 4초 동안. 급한 말(걸림 · 경보기 · 피하기)이 먼저고, 가려진 동안은 기다렸다가 10초가 지나면 버린다
+  g.again(3, 'npe', m, slots); let n = 0; while (hint(g, s)?.id === 'again') n++; assert.ok(n * dt > 3.8 && n * dt < 4.2, String(n * dt));
+  g.again(3, 'npe', m, slots); s.gun.jammed = true; for (let i = 0; i < 60; i++) assert.equal(hint(g, s)!.id, 'jam'); s.gun.jammed = false; assert.equal(hint(g, s)!.id, 'again');
+  s.sirens = [{ id: 9, x: 300, y: 240, alive: true, t: 2.4, fired: false }]; for (let i = 0; i < 260; i++) assert.equal(hint(g, s)!.id, 'siren'); s.sirens = []; assert.equal(hint(g, s), null);
+  // 피하는 법이 뜨면 곧바로 비켜 주고, 읽을 만큼 보였으면 그 뒤에 되풀이하지 않는다
+  g.again(2, 'bug', m, slots); for (let i = 0; i < 50; i++) hint(g, s); assert.equal(aimed(), 'evade'); for (let i = 0; i < 60; i++) hint(g, s); assert.equal(hint(g, s), null);
+  // 줄인 사람(막혔을 때만): 막힌 것이니 한 줄도 피하는 법도 나오고, 그 방을 나가면 다시 조용하다. 끈 사람에게는 아무것도
+  g.again(2, 'bug', m, slots); assert.equal(hint(g, s, [], 'short')!.id, 'again'); assert.equal(aimed('short'), 'evade'); g.reset(0); assert.equal(aimed('short'), undefined);
+  g.again(2, 'bug', m, slots); assert.equal(hint(g, s, [], 'off'), null); assert.equal(aimed('off'), undefined);
+  // 이어서 하기: 막힌 방으로 돌아오면 피하는 법은 켜지고, 되살아난 것은 아니므로 한 줄은 없다
+  teach(); g.reset(0); assert.equal(aimed(), undefined); g.reset(2); assert.equal(hint(g, s), null); assert.equal(aimed(), 'evade');
+  // 다시 세 번 피하면 꺼진다
+  for (let k = 0; k < LEARNED; k++) { aim(s, 'bug', 12 * TILE); hint(g, s); s.enemies[0].aimT = 0; hint(g, s, ['enemy-fire']); for (let i = 0; i < 40; i++) hint(g, s); } assert.equal(g.done.evade, LEARNED); assert.equal(aimed(), undefined);
+});
+
+test('보스방에서 되살아나면: 두 번째는 탄창, 세 번째부터는 그 보스를 상대하는 법', () => {
+  for (const [r, kind] of [[4, 'merge'], [9, 'monolith'], [14, 'monday']] as const) {
+    const s = newGame(1); enterRoom(s, r); s.enemies = []; const m = roomMsg(s), say = (n: number, slots = [true, true, false, false]) => { const g = new Guide(); g.again(n, 'bug', m, slots); return hint(g, s)?.text; };
+    assert.deepEqual([say(1), say(2), say(3), say(9)], [undefined, RELOOT.text, AGAIN[kind].text, AGAIN[kind].text]); assert.equal(say(2, [true, true, true, true]), AGAIN[kind].text, '넣을 칸이 없으면 탄창 이야기는 하지 않는다');
+    // 말대로 해도 되는가: 빈손으로 들어서 가장 가까운 탄창까지 가서 줍는 동안 한 번도 맞지 않는다
+    for (let seed = 1; seed <= 8; seed++) {
+      const t = newGame(seed); broke(t); enterRoom(t, r); let got = false, hits = 0;
+      for (let k = 0; k < 300 && !got; k++) { const wall = [8, 16].some(w => solid(t.map, t.p.x + 9 + w, t.p.y - 4)); step(t, { ...IDLE, mx: 1, jump: wall && t.p.onGround, interact: interactTarget(t)?.kind === 'mag' }, TICK); got = (t.events as string[]).includes('pickup'); hits += +(t.events as string[]).includes('hit'); }
+      assert.ok(got && !hits, `${kind} ${seed}`);
+    }
+  }
+});
+
+/** 한 줄마다의 뜻: 그 말을 그대로 따라 하는 흉내. 글과 흉내가 따로 놀지 않게 글도 본다 */
+const WAYS = { jump: /하얗게 깜빡이면 뛰어요$/, far: /멀리.*못 쏴요/, grab: /다가가서 제압/, duck: /숙이면.*탄이 지나가면 일어나/ } as const, FAR: Partial<Record<EnemyKind, number>> = { conflict: 380, merge: 490 };
+type Way = keyof typeof WAYS | 'early' | null;
+/**
+ * 적 하나(보스는 부르는 졸개까지)와 끝까지 싸운다: 말을 따르는 것 말고는 똑같이 겨누고 쏜다. 조준은 서툴고, 탄은 넉넉하고, 쓰러지지 않는다 (맞은 수를 센다).
+ * 보고 누르기까지 0.2 ~ 0.32초, 열에 하나는 놓친다. stay = 그 자리에서 움직이지 않는다
+ */
+function brawl(room: number, i: number, x: number, seed: number, way: Way, stay: boolean) {
+  const s = newGame(seed), q = mulberry32(seed * 31 + 7); enterRoom(s, room); s.lights = true; s.mags = []; s.items = []; s.sirens = []; const main = s.enemies[i]; s.enemies = [main]; Object.assign(s.p, { x, y: 11 * TILE });
+  const left = (e: Enemy) => (e.burst > 0 ? 0 : e.aimT > 0 ? e.aimT : 9), free = (dir: number) => ![4, 40].some(u => [8, 16, 24].some(w => solid(s.map, s.p.x + dir * (w + 9), s.p.y - u))), plan = new Map<number, number>();
+  let hits = 0, next = 90, aimed = 0, duck = false, t = 0;
+  for (; t < 1500 && main.hp > 0; t++) {
+    s.p.hp = 2; s.dead = 0; Object.assign(s.gun, { chamber: true, mag: 8, open: false, jammed: false });
+    const p = s.p, near = s.enemies.filter(e => e !== main && visible(s, e) && Math.abs(e.x - p.x) < 450).sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0], f = near ?? main, c = eChest(f), g = pGun(p), dx = f.x - p.x, md = Math.abs(main.x - p.x), dir = Math.sign(main.x - p.x) || 1;
+    const inp: Input = { ...IDLE, aim: dx > 0 ? 0 : Math.PI };
+    if (way === 'jump' || way === 'early') for (const e of s.enemies) {
+      const l = left(e), tel = ENEMY[e.kind].telegraph; if (l >= 9) { plan.delete(e.id); continue; } if (!plan.has(e.id)) plan.set(e.id, q() < 0.9 ? 0.2 + q() * 0.12 : 0);
+      const r = plan.get(e.id)!; if (r && p.onGround && l <= (way === 'jump' ? 0.5 : tel) - r) { inp.jump = true; plan.set(e.id, 0); }
+    }
+    aimed = main.phase === 'charge' || main.phase === 'fire' ? aimed + 1 : 0; duck = way === 'duck' && (aimed > 12 || (duck && s.bullets.some(b => b.enemy && (p.x - b.x) * b.vx > 0))); inp.crouch = duck;
+    const keep = way === 'far' ? FAR[main.kind]! : 240, hop = () => { inp.mx = dir; if (!free(dir) && p.onGround) inp.jump = true; };
+    if (way === 'grab') { if (md < 36 && Math.abs(main.y - p.y) < 24) inp.melee = true; else hop(); } else if (!stay) { if (md < keep && free(-dir)) inp.mx = -dir; else if (md > keep + 70 || !visible(s, main)) hop(); }
+    if (way !== 'grab' && !duck && !(inp.mx && f === main) && t > next && visible(s, f)) { inp.fire = true; inp.mx = 0; inp.aim = Math.atan2(c.y - g.y + (q() + q() + q() - 1.5) * 110, dx); next = t + 14 + Math.floor(q() * 8); }
+    step(s, inp, TICK); hits += s.events.filter(e => e === 'hit').length;
+  }
+  return { hits, won: main.hp <= 0 };
+}
+
+test('되살아난 뒤의 한 줄은 정말이다: 적마다, 그 말대로 하는 흉내가 그러지 않는 흉내보다 훨씬 덜 맞는다', () => {
+  const sum: Record<string, { n: number; hits: number; won: number }> = {}, run = (kind: EnemyKind, way: Way, name: string, room: number, i: number, x: number, seed: number, stay: boolean) => {
+    const b = brawl(room, i, x, seed, way, stay), v = (sum[`${kind} ${name}`] ??= { n: 0, hits: 0, won: 0 }); v.n++; v.hits += b.hits; v.won += +b.won;
+  };
+  const wayOf = (kind: EnemyKind) => (Object.keys(WAYS) as (keyof typeof WAYS)[]).filter(w => WAYS[w].test(AGAIN[kind].text));
+  for (const k of Object.keys(AGAIN) as EnemyKind[]) assert.equal(wayOf(k).length, 1, `${k}: 흉내가 없는 말 ${AGAIN[k].text}`);
+  ROOMS.forEach((def, r) => {
+    if (!r) return; const s = newGame(1); enterRoom(s, r);
+    s.enemies.forEach((e, i) => {
+      // 움직이지 않는 적(두 보스 · QA 봇)은 보이는 자리마다 서서, 그 밖은 왼쪽 180 ~ 420px 에서 시작해 거리를 맞추며 싸운다
+      const still = !ENEMY[e.kind].speed, spots = e.kind === 'monolith' ? [37.4, 39.4, 41.4, 45.3] : e.kind === 'monday' ? [10, 14, 21, 30, 42] : e.kind === 'merge' ? [30] : still ? [560, 460, 360, 260].map(d => (e.x - d) / TILE) : [420, 340, 260, 180].map(d => (e.x - d) / TILE), many = def.boss ? 4 : 1;
+      for (const tx of spots) { const x = tx * TILE; if (x < 48 || [2, 30, 54].some(u => solid(s.map, x - 9, 352 - u) || solid(s.map, x + 9, 352 - u))) continue;
+        for (let k = 0; k < many; k++) for (const [way, name] of [[null, '그냥'], [wayOf(e.kind)[0], '말대로'], ...(e.kind === 'debt' || e.kind === 'qa' ? [['early', '서둘러'] as const] : [])] as const) run(e.kind, way, name, r, i, x, r * 1000 + i * 50 + k, still);
+      }
+    });
+  });
+  const all = JSON.stringify(sum);
+  for (const k of Object.keys(AGAIN)) {
+    const a = sum[`${k} 그냥`], b = sum[`${k} 말대로`]; assert.ok(a.hits >= 12 && b.hits < a.hits * 0.55, `${k} ${all}`); assert.ok(b.won >= a.won * 0.75, `${k}: 덜 맞는 대신 이기지 못하는 말은 하지 않는다 ${all}`);
+  }
+  assert.ok(sum['legacy 말대로'].won > sum['legacy 그냥'].won * 4, all); // 앞에서 쏘아서는 끝나지 않는다
+  // '기다렸다가': 천천히 겨누는 적은 보자마자 뛰면 쏘기 전에 내려온다
+  for (const k of ['debt', 'qa']) { assert.match(AGAIN[k as 'qa'].text, /기다렸다가/); assert.ok(sum[`${k} 서둘러`].hits > sum[`${k} 말대로`].hits * 1.5, all); }
+  // 글에 적은 사실
+  for (const [k, n] of [['npe', '세'], ['drone', '두'], ['monday', '세']] as const) assert.ok(AGAIN[k].text.startsWith(`${n} 발`) && ENEMY[k].shots === (n === '세' ? 3 : 2)); assert.ok(ENEMY.legacy.armored);
 });

@@ -69,3 +69,11 @@ test('안내를 다 읽기 전에 R 을 눌러도 이어진다', () => {
   const p = new Practice(); until(p, 'jump', { mx: 1 }); until(p, 'shoot', { mx: 1, jump: true }); run(p, 20); p.tick({ ...NO_INPUT, fire: true }); run(p, 6);
   p.tick({ ...NO_INPUT, act: 'eject' }); assert.equal(p.step.id, 'grab');
 });
+
+test('마지막 단계: 문까지 가는 동안 탄창 줍는 법을 작은 글로 알려 주고, 그 말대로 하면 정말 주워진다. 막힌 데서는 뛰어넘는 법이 먼저다', () => {
+  const p = toDodge(false); dodge(p, 9); const s = p.runner.state; assert.equal(p.step.id, 'again'); assert.equal(STEPS.length, 12, '단계는 늘지 않았다');
+  s.p.x = 20 * 32; s.enemies = []; run(p, 2); assert.equal(p.step.id, 'door'); assert.match(p.view.sub, /노란 탄창도 E 로/);
+  s.mags = [{ id: 900, x: s.p.x + 6, y: s.p.y, rounds: 4 }]; run(p, 1); assert.match(p.view.sub, /노란 탄창도 E 로/, '탄창 앞에서도 그대로다');
+  const n = s.gun.slots.filter(v => v !== null).length; run(p, 1, { interact: true }); assert.equal(s.gun.slots.filter(v => v !== null).length, n + 1); assert.equal(s.mags.length, 0); assert.equal(p.step.id, 'door');
+  s.p.x = 30.2 * 32; run(p, 1); assert.match(p.view.sub, /W 로 뛰어넘어요/); s.p.x = 32.6 * 32; run(p, 1); assert.deepEqual(p.view.keys, ['E'], '문 앞에서는 문을 여는 법');
+});

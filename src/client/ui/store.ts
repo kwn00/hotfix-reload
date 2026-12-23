@@ -14,6 +14,7 @@ export const K = {
   run: 'hr-run', owner: 'hr-run-owner', pending: 'hr-pending', best: 'hr-best-record', bestSplits: 'hr-best-splits', bestRules: 'hr-best-rules', oldScore: 'hr-best',
   last: 'hr-last-report', cleared: 'hr-cleared', cookie: 'hr-cookie-seen', codex: 'hr-codex', learned: 'hr-guide-learned', cards: 'hr-cards-seen',
   practice: 'hr-practice-done', story: 'hr-prologue-seen', skip: 'hr-skip-story', player: 'hr-player', name: 'hr-name', filed: 'hr-filed',
+  count: 'hr-count', next: 'hr-count-next', far: 'hr-far', // 이름 없이 세기 (trail.ts)
 } as const;
 
 /** 잃으면 곤란한 작은 값(열쇠 · 이름): 저장이 막혀 있으면 이 탭이 떠 있는 동안만 기억한다 */

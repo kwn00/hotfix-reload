@@ -3,6 +3,7 @@
 // - claim: 판 번호를 찜한다. 처음이거나 찜만 하고 끝나지 않은 판이면 true (저장하기 전에 서버가 꺼진 판도 다시 올릴 수 있게)
 // - complete: 검증 결과와 입력 기록(압축)을 남긴다. 먼저 끝난 결과는 덮지 않는다. 나중에 규칙이 바뀌어도 기록으로 다시 검증할 수 있게 한다
 // - bests · rename: 순위와 이름. 순위를 세는 것은 board.ts 다 (두 저장소가 같은 함수로 센다)
+// - walk · sweep · trails: 이름 없이 세기 (trail.ts). 화면이 보낸 값이라 판 기록(runs)과 따로 두고 잇지 않는다
 // - film: 다시 보기에 줄 판 하나. 기록은 이때만, 그 판 하나만 읽는다 (순위를 읽을 때는 건드리지 않는다: 2천 명이면 16MB 다)
 // DATABASE_URL 이 있으면 PostgreSQL, 없으면 메모리(서버가 재시작되면 사라짐).
 import pg from 'pg';
@@ -10,6 +11,9 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import type { Film } from '../src/shared/board.ts';
 import { checkLog, type ReplayLog, type RunResult } from '../src/shared/replay.ts';
 import { sameKey } from '../src/shared/names.ts';
+import { AT } from '../src/shared/trail.ts';
+import { day } from './board.ts';
+import { asks, merged, spans, type OpenRow, type TrailRow, type TrailSums } from './trail.ts';
 
 /** version: 판을 시작한 게임 버전 */
 export interface RunStart { rid: string; seed: number; startedAt: number; version: string; replayVersion: number }
@@ -34,6 +38,12 @@ export interface RunStore {
   film(rid: string): Promise<Film | null>;
   /** 이름을 적는다. null = 뺀다 (언제나 된다). 돌려주는 값: 적힌 뒤의 그 사람 (행이 없으면 null). 그 규칙의 저장된 완주가 없어 적지 못했으면 false */
   rename(player: string, name: string | null, rules: number): Promise<Person | null | false>;
+  /** 모은 세기를 한꺼번에 적는다. 같은 판이면 더 나아간 소식만 남고(merged), 연 횟수는 더한다 */
+  walk(trails: readonly TrailRow[], opens: readonly OpenRow[]): Promise<void>;
+  /** before(날짜)보다 오래된 세기를 지운다. 판 기록이 아니라서 지워도 된다 */
+  sweep(before: string): Promise<void>;
+  /** 감추기 전의 셈. today: 한국 날짜 */
+  trails(rules: number, today: string): Promise<TrailSums>;
   close(): Promise<void>;
 }
 
@@ -106,6 +116,21 @@ export class MemoryStore implements RunStore {
     const { moved, ...next } = renamed(p, name); Object.assign(p, next, moved ? { nameAt: this.now() } : {});
     return { name: p.name, hidden: p.hidden };
   }
+  private steps = new Map<string, TrailRow>(); private opened = new Map<string, OpenRow>();
+  async walk(trails: readonly TrailRow[], opens: readonly OpenRow[]) {
+    for (const r of trails) { const was = this.steps.get(r.id); this.steps.set(r.id, was ? merged(was, r) : r); }
+    for (const o of opens) { const k = `${o.day} ${o.kind}`; this.opened.set(k, { ...o, n: o.n + (this.opened.get(k)?.n ?? 0) }); }
+  }
+  async sweep(before: string) { for (const m of [this.steps, this.opened]) for (const [k, r] of m) if (r.day < before) m.delete(k); }
+  async trails(rules: number, today: string): Promise<TrailSums> {
+    const d = spans(today), all = [...this.steps.values()].filter(t => t.v === rules), since = all.reduce<string | null>((x, t) => (x === null || t.day < x ? t.day : x), null);
+    const opens = { play: 0, small: 0, nogl: 0 }; for (const o of this.opened.values()) if (o.day >= d.month) opens[o.kind] += o.n;
+    const wins = [...this.runs.values()].filter(r => r.result?.won && r.start.replayVersion === rules).map(r => day(r.start.startedAt));
+    return {
+      since, opens, pressed: all.filter(t => t.far === -1 && t.day >= d.month).length, asks: asks(all.filter(t => t.far === -1 && t.day <= d.settled)),
+      sent: all.filter(t => t.at === AT.won && t.rec && t.day <= d.landed).length, saved: since === null ? 0 : wins.filter(x => x >= since && x <= d.landed).length,
+    };
+  }
   async close() {}
   /** 시험용 */
   get(rid: string) { return this.runs.get(rid); }
@@ -151,15 +176,52 @@ const MIGRATE = [
   hidden     text        CHECK (hidden IN ('name', 'all')),
   created_at timestamptz NOT NULL DEFAULT now()
 )`,
+  // 0.9: 이름 없이 세기 (docs/design/trail-0.9.md). 화면이 보낸 값이라 runs 와 따로 둔다. id 는 화면이 판마다 뽑은 번호라 runs · players 와 이을 것이 없고, 날짜만 적는다
+  `CREATE TABLE IF NOT EXISTS trails (
+  id             text       PRIMARY KEY,
+  day            date       NOT NULL,
+  version        text       NOT NULL,
+  replay_version integer    NOT NULL,
+  at             smallint   NOT NULL,
+  far            smallint   NOT NULL,
+  rec            boolean    NOT NULL,
+  ticks          integer    NOT NULL,
+  secs           smallint[] NOT NULL,
+  falls          smallint[] NOT NULL,
+  picks          smallint[] NOT NULL
+)`,
+  'CREATE TABLE IF NOT EXISTS opens (day date NOT NULL, kind text NOT NULL, n integer NOT NULL, PRIMARY KEY (day, kind))',
 ];
-/** 이주의 차례 잠금 번호 (아무 수나. 바꾸지 않는다) */
-const MIGRATE_LOCK = 7070001;
+/** 이주의 차례 잠금 번호 · 오래된 세기를 지우는 잠금 번호 (아무 수나. 바꾸지 않는다) */
+const MIGRATE_LOCK = 7070001, SWEEP_LOCK = 7070002;
 const BESTS = `SELECT b.*, p.name, (extract(epoch FROM p.name_at) * 1000)::float8 AS name_at, p.hidden FROM (
   SELECT DISTINCT ON (player) rid, version, player, record_ms, deaths, kills, splits, finished_at FROM runs
   WHERE replay_version = $1 AND won AND player IS NOT NULL AND record_ms IS NOT NULL ORDER BY player, record_ms, finished_at
 ) b LEFT JOIN players p ON p.id = b.player ORDER BY b.record_ms, b.finished_at, b.player COLLATE "C" LIMIT $2`;
 const FILM = `SELECT r.seed, r.record_ms, r.log_gz FROM runs r LEFT JOIN players p ON p.id = r.player
   WHERE r.rid = $1 AND r.won AND r.log_gz IS NOT NULL AND r.record_ms IS NOT NULL AND p.hidden IS DISTINCT FROM 'all'`;
+
+/**
+ * trail.ts 의 merged 와 같은 규칙: 배포가 겹쳐 꺼지는 서버가 옛 소식을 나중에 적어도 새것을 덮지 않는다.
+ * 번호 차례로 넣는다: 두 서버가 같은 판들을 서로 다른 차례로 붙들고 기다리다 멎지 않게 (OPENED 도 언제나 이 뒤에, 날짜 · 화면 차례로)
+ */
+const WALK = `INSERT INTO trails AS t (id, day, version, replay_version, at, far, rec, ticks, secs, falls, picks)
+  SELECT id, day, app, v, at, far, rec, ticks, secs, falls, picks FROM jsonb_to_recordset($1::jsonb)
+    AS x(id text, day date, app text, v integer, at smallint, far smallint, rec boolean, ticks integer, secs smallint[], falls smallint[], picks smallint[]) ORDER BY id
+  ON CONFLICT (id) DO UPDATE SET rec = excluded.rec, at = excluded.at, ticks = excluded.ticks, secs = excluded.secs, falls = excluded.falls, picks = excluded.picks
+  WHERE (excluded.at, excluded.ticks) > (t.at, t.ticks)`;
+const OPENED = `INSERT INTO opens AS o (day, kind, n) SELECT day, kind, n FROM jsonb_to_recordset($1::jsonb) AS x(day date, kind text, n integer) ORDER BY day, kind
+  ON CONFLICT (day, kind) DO UPDATE SET n = o.n + excluded.n`;
+/** trail.ts 의 asks 와 같은 셈: 줄마다 바탕과 그런 판 */
+const ASKS = `WITH t AS (SELECT at, coalesce(falls[at + 1], 0) AS here, falls, picks FROM trails WHERE replay_version = $1 AND far = -1 AND day <= $2::date),
+  s AS (SELECT at, here, at BETWEEN 2 AND 4 AND here >= 3 AS stuck, CASE WHEN at BETWEEN 2 AND 4 AND here >= 3 THEN (SELECT sum(x) FROM unnest(picks) x) * 100 < 34 * ((SELECT sum(x) FROM unnest(falls) x) + cardinality(falls)) END AS bare FROM t)
+  SELECT ARRAY[count(*), count(*) FILTER (WHERE at < 0), count(*) FILTER (WHERE at >= 0), count(*) FILTER (WHERE at IN (0, 1) AND here < 3), count(*) FILTER (WHERE at >= 2), count(*) FILTER (WHERE stuck),
+    count(*) FILTER (WHERE stuck), count(*) FILTER (WHERE bare), count(*) FILTER (WHERE at >= 2), count(*) FILTER (WHERE at BETWEEN 2 AND ${AT.won - 1} AND here < 3),
+    count(*) FILTER (WHERE at >= 10), count(*) FILTER (WHERE at BETWEEN 10 AND ${AT.won - 1} AND here >= 3)]::int[] AS n FROM s`;
+/** saved: 센 날부터 이틀 전까지 시작해 저장된 완주 */
+const AROUND = `WITH t AS (SELECT day, at, far, rec FROM trails WHERE replay_version = $1), f AS (SELECT min(day) AS day FROM t)
+  SELECT (SELECT day::text FROM f) AS since, (SELECT count(*)::int FROM t WHERE far = -1 AND day >= $2::date) AS pressed, (SELECT count(*)::int FROM t WHERE at = ${AT.won} AND rec AND day <= $3::date) AS sent,
+    (SELECT count(*)::int FROM runs, f WHERE won AND replay_version = $1 AND (started_at AT TIME ZONE 'Asia/Seoul')::date BETWEEN f.day AND $3::date) AS saved`;
 
 export class PostgresStore implements RunStore {
   readonly kind = 'postgres';
@@ -266,6 +328,26 @@ export class PostgresStore implements RunStore {
       const p = renamed(was, name);
       await c.query('UPDATE players SET name = $2, hidden = $3, name_at = CASE WHEN $4 THEN now() ELSE name_at END WHERE id = $1', [player, p.name, p.hidden, p.moved]);
       return { name: p.name, hidden: p.hidden };
+    });
+  }
+
+  async walk(trails: readonly TrailRow[], opens: readonly OpenRow[]): Promise<void> {
+    await this.ensure();
+    const rows = trails.map(({ rooms, ...t }) => ({ ...t, secs: rooms.map(r => r[0]), falls: rooms.map(r => r[1]), picks: rooms.map(r => r[2]) }));
+    await this.tx(async c => { if (rows.length) await c.query(WALK, [JSON.stringify(rows)]); if (opens.length) await c.query(OPENED, [JSON.stringify(opens)]); });
+  }
+  async sweep(before: string): Promise<void> {
+    await this.ensure();
+    await this.tx(async c => { // 두 서버가 함께 지우지 않는다: 먼저 온 쪽이 하고, 다른 쪽은 기다리지 않고 지나친다
+      if ((await c.query('SELECT pg_try_advisory_xact_lock($1) AS ok', [SWEEP_LOCK])).rows[0].ok) for (const t of ['trails', 'opens']) await c.query(`DELETE FROM ${t} WHERE day < $1::date`, [before]);
+    });
+  }
+  async trails(rules: number, today: string): Promise<TrailSums> {
+    await this.ensure(); const d = spans(today);
+    return this.tx(async c => {
+      const n = (await c.query(ASKS, [rules, d.settled])).rows[0].n as number[], x = (await c.query(AROUND, [rules, d.month, d.landed])).rows[0];
+      const opens = { play: 0, small: 0, nogl: 0 }; for (const o of (await c.query('SELECT kind, sum(n)::float8 AS n FROM opens WHERE day >= $1::date GROUP BY kind', [d.month])).rows) if (Object.hasOwn(opens, o.kind)) opens[o.kind as keyof typeof opens] = o.n;
+      return { ...x, opens, asks: Array.from({ length: n.length / 2 }, (_, i): [number, number] => [n[i * 2], n[i * 2 + 1]]) };
     });
   }
 

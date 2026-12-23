@@ -72,3 +72,12 @@ test('쓰러진 뒤 어느 틱에 저장해도 되감기가 되지 않는다: �
     for (let k = 0; k < saves.length - 1 - i + end; k++) b.tick(NO_INPUT); assert.deepEqual(b.snap, a.snap);
   });
 });
+
+test('이름 없이 세는 판: 번호 · 전에 간 방 · 방마다의 셋이 저장과 이어서 하기에서 그대로다', () => {
+  const mark = { id: 'abcdefgh_1234567', far: 4 }, a = new Session(9, 'tok', 1000, mark); play(a, 6000, 7); assert.ok(a.snap.deaths > 1);
+  const all = (s: Session, i: 0 | 1 | 2) => s.rooms.reduce((n, r) => n + r[i], 0); assert.equal(all(a, 0), a.runner.ticks); assert.equal(all(a, 1), a.snap.deaths); assert.equal(a.rooms.length, a.room.room + 1);
+  const v = readSaved(JSON.stringify(a.save()), 2000)!, b = resume(v); assert.deepEqual(v.count, { ...mark, rooms: a.rooms }); assert.deepEqual([b.mark, b.rooms], [mark, a.rooms]);
+  const saved = a.save(), was = structuredClone(saved.count); play(a, 300, 3); play(b, 300, 3); assert.deepEqual(b.rooms, a.rooms); assert.deepEqual(saved.count, was); // 저장한 것은 그 뒤에 바뀌지 않는다
+  // 하는 도중에 끄면 저장에서도 사라지고, 세지 않는 판의 저장은 0.8 의 것과 같다
+  a.mark = null; assert.ok(!('count' in a.save())); assert.equal(resume(readSaved(JSON.stringify(a.save()), 2000)!).mark, null); assert.equal(new Session(9, null).mark, null);
+});

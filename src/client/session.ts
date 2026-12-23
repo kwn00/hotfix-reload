@@ -13,14 +13,23 @@ export interface SavedRun {
   seed: number; token: string | null; startedAt: number; log: ReplayLog; room: string; record: number; splits: number[];
   /** 읽을 때만: 기한이 지나 토큰을 뺐다 (이어서 할 수는 있지만 기록은 남지 않는다) */
   late?: boolean;
+  /** 이름 없이 세는 판의 표시와 방마다의 셋 (ui/trail.ts). 세지 않는 판과 0.8 까지의 저장에는 없다: 없으면 끝까지 세지 않는다 */
+  count?: Mark & { rooms: RoomCount[] };
 }
+/** 이름 없이 세는 판: 브라우저가 판마다 새로 뽑은 번호 · 이 판 전에 이 브라우저가 가장 멀리 간 방 (-1 = 처음) */
+export interface Mark { readonly id: string; readonly far: number }
+/** 한 방에서 [지낸 틱, 쓰러진 횟수, 주운 탄창 수] */
+export type RoomCount = [ticks: number, falls: number, picks: number];
 /** 판 토큰은 시작한 지 24시간 동안 유효하다 (server/runs.ts). 마저 깰 한 시간을 남기고, 그 뒤에는 기록 없이 이어서 한다 */
 export const RESUME_LIMIT_MS = 23 * 60 * 60 * 1000;
 
 export class Session {
   readonly runner: Runner; readonly recorder = new Recorder();
   room: RoomMsg; snap: SnapMsg; prev: SnapMsg | null = null;
-  constructor(readonly seed: number, readonly token: string | null, readonly startedAt = Date.now()) {
+  /** 방마다의 셋. 마지막 칸이 지금 방이다. 입력에서 나오므로 이어서 하면(처음부터 다시 돌리면) 저절로 같은 값이 된다 */
+  readonly rooms: RoomCount[] = [[0, 0, 0]];
+  /** mark: 이름 없이 세는 판이면 그 표시. 하는 도중에 끄면 지운다 */
+  constructor(readonly seed: number, readonly token: string | null, readonly startedAt = Date.now(), public mark: Mark | null = null) {
     this.runner = new Runner(seed); this.room = roomMsg(this.runner.state); this.snap = snapshot(this.runner.state);
   }
 
@@ -32,7 +41,8 @@ export class Session {
     const s = this.runner.state, before = this.room.room;
     this.runner.tick(inp); this.recorder.add(inp);
     const changed = s.room !== before;
-    const next = snapshot(s);
+    const next = snapshot(s), here = this.rooms[before];
+    here[0]++; if (next.deaths > this.snap.deaths) here[1]++; for (const e of s.events) if (e === 'pickup') here[2]++; if (changed) this.rooms[s.room] = [0, 0, 0];
     // 되살아난 틱에는 앞 모습이 없다: 쓰러진 자리에서 시작 자리까지 미끄러지듯 그리지 않는다
     if (changed) { this.room = roomMsg(s); this.prev = null; } else this.prev = this.snap.dead && !next.dead ? null : this.snap;
     this.snap = next;
@@ -41,10 +51,15 @@ export class Session {
   /** 쓰러져 있는 동안 저장해도 된다: 쓰러진 것(벌점)은 이미 기록에 들어 있어, 이어서 하면 똑같이 되살아난다 */
   save(): SavedRun {
     return { seed: this.seed, token: this.token, startedAt: this.startedAt, log: this.recorder.log(), room: this.room.name, record: this.snap.record,
-      splits: [...this.splits] };
+      splits: [...this.splits], ...(this.mark && { count: { ...this.mark, rooms: structuredClone(this.rooms) } }) };
   }
 }
 
+const int = (x: unknown, from: number) => Number.isInteger(x) && (x as number) >= from;
+/** 모양이 틀린 표시는 버린다: 그 판을 세지 않을 뿐, 이어서 하기는 된다 */
+function readCount(x: SavedRun['count']): SavedRun['count'] {
+  return x && typeof x.id === 'string' && int(x.far, -1) && Array.isArray(x.rooms) && x.rooms.length > 0 && x.rooms.every(r => Array.isArray(r) && r.length === 3 && r.every(n => int(n, 0))) ? x : undefined;
+}
 /** 저장한 판이 이어서 할 수 있는 것인가 (모양 · 규칙 번호). 아니면 null. 기한이 지났으면 토큰을 빼고 돌려준다 */
 export function readSaved(text: string | null, now: number): SavedRun | null {
   if (!text) return null;
@@ -53,8 +68,10 @@ export function readSaved(text: string | null, now: number): SavedRun | null {
     if (!Number.isInteger(j.seed) || checkLog(j.log) !== null) return null;
     if (j.token !== null && typeof j.token !== 'string') return null;
     const startedAt = Number(j.startedAt) || 0, late = j.token !== null && now - startedAt > RESUME_LIMIT_MS;
-    return { ...j, startedAt, token: late ? null : j.token, late, room: String(j.room).slice(0, 40), record: Number(j.record) || 0 };
+    return { ...j, startedAt, token: late ? null : j.token, late, room: String(j.room).slice(0, 40), record: Number(j.record) || 0, count: readCount(j.count) };
   } catch { return null; }
 }
+/** 저장한 판의 처음: 여기에 저장한 입력을 다시 넣으면 하던 자리다 */
+export const again = ({ seed, token, startedAt, count }: SavedRun) => new Session(seed, token, startedAt, count ? { id: count.id, far: count.far } : null);
 /** 저장한 입력을 다시 넣어 하던 자리로 돌아간다 */
-export function resume(v: SavedRun): Session { const s = new Session(v.seed, v.token, v.startedAt); for (const i of inputsOf(v.log)) { if (s.won) break; s.tick(i); } return s; }
+export function resume(v: SavedRun): Session { const s = again(v); for (const i of inputsOf(v.log)) { if (s.won) break; s.tick(i); } return s; }

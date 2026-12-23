@@ -1,19 +1,20 @@
-# Render Blueprint: 게임 화면 + 판 시작 · 점수 확인 · 복구 순위 API 를 웹 서비스 하나로 배포한다.
+# Render Blueprint: 게임 화면 + 판 시작 · 점수 확인 · 복구 순위 · 이름 없이 세기 API 를 웹 서비스 하나로 배포한다.
 # 사용법: Render 대시보드 → New → Blueprint → 이 저장소 선택 → Apply.
 # 이후 main 브랜치에 푸시할 때마다 자동으로 다시 배포된다 (하던 판은 끊기지 않는다: 게임은 브라우저에서 돌고, 기록은 규칙 번호가 같으면 새 서버도 받는다).
 services:
   - type: web
     name: hotfix-reload
     runtime: node
-    # 무료: 15분 동안 접속이 없으면 잠들고, 다음 접속 때 깨는 데 약 1분.
+    # 무료: 15분 동안 접속이 없으면 잠들고, 다음 접속 때 깨는 데 약 1분. 이름 없이 세기는 메모리에 모았다가 그 전에(10분 조용하면) DB 에 적는다.
     plan: free
     # 한국에서 가장 가까운 Render 리전. 서비스를 만든 뒤에는 바꿀 수 없다.
     region: singapore
     branch: main
     # 화면 빌드에 Vite(개발 의존성)가 필요하므로 dev 의존성까지 설치한다.
     buildCommand: npm ci --include=dev && npm run build
-    # npm 을 거치지 않고 node 를 직접 띄워 종료 신호(SIGTERM)를 서버가 직접 받게 한다.
+    # npm 을 거치지 않고 node 를 직접 띄워 종료 신호(SIGTERM)를 서버가 직접 받게 한다 (받으면 하던 완주 확인을 마치고, 모아 둔 세기를 적고 끝낸다. 많아야 28초. Render 는 30초를 기다린다).
     startCommand: NODE_ENV=production exec node --import tsx server/index.ts
+    # 게임을 연 횟수는 /healthz?on=… 으로 센다. 이 점검에는 on 이 없어 세지 않는다
     healthCheckPath: /healthz
     autoDeployTrigger: commit
     # 게임에 들어가지 않는 파일만 바뀐 커밋은 다시 배포하지 않는다 (까닭 없이 서버를 다시 띄우지 않게. 배포해도 하던 판은 끊기지 않는다).

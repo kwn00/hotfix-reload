@@ -1,6 +1,7 @@
-// 진짜 서버를 띄워서 본다: 이상한 요청 하나로 프로세스가 죽지 않는가, 운영 설정에서도 순위가 읽히는가, DB 가 끊겼다 이어져도 완주가 남는가.
+// 진짜 서버를 띄워서 본다: 이상한 요청 하나로 프로세스가 죽지 않는가, 운영 설정에서도 순위가 읽히는가, DB 가 끊겼다 이어져도 완주가 남는가, 꺼질 때 모은 세기를 적는가.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import net from 'node:net';
 import { APP_VERSION } from '../src/shared/releases.ts';
 import { playerId } from './board.ts';
@@ -52,4 +53,27 @@ test('DB 가 끊겼다 이어져도 완주를 잃지 않는다: 저장 실패 �
     await s.stop(); s = await spawnServer(env); const c = caller(s.port); assert.deepEqual((await c.finish(token, 0, { key })).body, want); const b = (await c.board(key)).body; assert.deepEqual(b.me, want.board.me); assert.deepEqual((await c.film(b.rows[0].film, { key })).body, { seed: W.seed, record: W.result.record, log: W.log });
     w.cut(); assert.equal((await c.film(b.rows[0].film, { key })).status, 503); w.join(); assert.equal((await c.film(b.rows[0].film, { key })).status, 200); assert.ok(s.alive());
   } finally { await s.stop(); w.close(); await db.drop(); }
+});
+
+/** 본문의 반만 보내고 기다리는 요청. end 를 부르면 마저 보내고 답을 받는다 */
+function half(port: number, path: string, body: unknown, head: Record<string, string> = {}) {
+  const t = Buffer.from(JSON.stringify(body)), n = t.length >> 1; let q!: http.ClientRequest;
+  const r = new Promise<{ status: number; text: string }>((ok, no) => { q = http.request({ port, host: '127.0.0.1', path, method: 'POST', headers: { ...head, 'Content-Length': t.length } }, r => { let x = ''; r.on('data', d => { x += d; }); r.on('end', () => ok({ status: r.statusCode!, text: x })); }); q.on('error', no); });
+  q.write(t.subarray(0, n)); return { end: () => { q.end(t.subarray(n)); return r; } };
+}
+test('이름 없이 세기: 모으는 동안 DB 를 건드리지 않고, 끄는 신호를 받으면 하던 완주 확인을 마치고 그사이에 온 것까지 적고 끝난다', { timeout: 30_000, skip: noDb }, async () => {
+  const db = await schema(), s = await spawnServer({ DATABASE_URL: db.url, SESSION_SECRET: 'lab' }), c = caller(s.port), W = win(202), { rid, token } = signedToken('lab', W.seed, '0.9.0'), rows = async (q: string) => (await db.raw.query(q)).rows;
+  const trail = (id: string, at: number) => ({ id: id.repeat(16), v: 3, app: '0.9.0', far: -1, rec: true, at, ticks: at * 9, rooms: Array(at + 1).fill([5, 1, 2]) });
+  try {
+    // 답은 언제나 같고, 아는 말만 센다. Render 의 점검(on 없음)과 추적 거부는 세지 않는다
+    const plain = (await c.call('GET', '/healthz')).text; for (const q of ['?on=play', '?on=play', '?on=small', '?on=nogl', '?on=', '?on=x', '?on=PLAY', '?off=play', '?on=toString']) { const r = await c.call('GET', `/healthz${q}`); assert.deepEqual([r.status, r.text], [200, plain]); }
+    assert.equal((await c.call('GET', '/healthz?on=play', { head: { 'Sec-GPC': '1' } })).text, plain); assert.equal((await c.call('GET', '/healthz?on=play', { head: { DNT: '1' } })).text, plain); assert.equal((await c.call('POST', '/healthz?on=play')).text, plain);
+    const flood = await Promise.all(Array.from({ length: 40 }, () => c.call('GET', '/healthz?on=small', { ip: '8.8.8.8' }))); assert.ok(flood.every(r => r.status === 200 && r.text === plain), '넘쳐도 답은 같다');
+    assert.equal((await c.call('POST', '/api/run/trail', { body: trail('a', 3) })).status, 204); assert.deepEqual(await rows("SELECT to_regclass('trails') AS t, to_regclass('runs') AS r"), [{ t: null, r: null }], '아직 DB 를 건드리지 않았다');
+    const late = half(s.port, '/api/run/trail', trail('b', 1)), fin = half(s.port, '/api/run/finish', { log: W.log }, { 'X-Run-Token': token }); await new Promise(r => setTimeout(r, 50)); await c.call('GET', '/healthz');
+    const end = s.term(); await new Promise(r => setTimeout(r, 200)); const [l, f] = await Promise.all([late.end(), fin.end()]); assert.equal(l.status, 204); const b = JSON.parse(f.text); assert.deepEqual([f.status, b.saved, b.record], [200, true, W.result.record], '하던 확인을 끊지 않는다');
+    const { code, ms } = await end; assert.equal(code, 0); assert.ok(ms < 10_000, `${ms}ms`);
+    assert.deepEqual(await rows('SELECT left(id, 1) AS id, at, far, rec, secs, falls, picks FROM trails ORDER BY id'), [{ id: 'a', at: 3, far: -1, rec: true, secs: [5, 5, 5, 5], falls: [1, 1, 1, 1], picks: [2, 2, 2, 2] }, { id: 'b', at: 1, far: -1, rec: true, secs: [5, 5], falls: [1, 1], picks: [2, 2] }]);
+    assert.deepEqual(await rows('SELECT kind, n FROM opens ORDER BY kind'), [{ kind: 'nogl', n: 1 }, { kind: 'play', n: 2 }, { kind: 'small', n: 31 }]); assert.deepEqual(await rows(`SELECT won FROM runs WHERE rid = '${rid}'`), [{ won: true }]); assert.equal(s.errors(), '');
+  } finally { await s.stop(); await db.drop(); }
 });

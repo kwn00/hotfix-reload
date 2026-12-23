@@ -3,6 +3,7 @@
 // 카드 · 멈춤 · 타격 멈춤은 모두 '틱을 늦게 돌리는 것'으로만 만든다. 진짜 판의 시뮬레이션 상태는 화면이 절대 바꾸지 않는다.
 import type { SnapMsg } from '../shared/protocol.ts';
 import { ENEMY, TICK, TILE } from '../shared/game.ts';
+import { AT, type Open } from '../shared/trail.ts';
 import type { Mode, Shot, UiSound } from './contracts.ts';
 import { audio } from './audio/index.ts';
 import { Guide } from './guide.ts';
@@ -19,19 +20,21 @@ import {
   ACT_CARD, BOSS_CARD, ClockMarks, COOKIES, deathText, Director, ending, FILM, interlude, PROLOGUE, PROLOGUE_AGAIN, PRO_WAIT, realShort, restartPercent, ROOM_INFO, RoomClock, Stage,
   wallClock
 } from './story/index.ts';
+import { COUNT } from './story/data-text.ts';
 import { Backdrop } from './ui/backdrop.ts';
 import { openBoard, type BoardOpts, type BoardView } from './ui/board.ts';
 import { aimAngle, bringBack, Ticket } from './ui/boot.ts';
 import { Cards } from './ui/cards.ts';
 import { openCodex, openControls } from './ui/codexview.ts';
 import { Console } from './ui/console.ts';
+import { openCount } from './ui/countbox.ts';
 import { ask } from './ui/dialog.ts';
 import { $, beep, cls, show, text } from './ui/dom.ts';
 import { Culprit, newLines, quiet } from './ui/feed.ts';
 import { FilmBar } from './ui/filmbar.ts';
 import { Hud } from './ui/hud.ts';
 import { HOLD, Input } from './ui/input.ts';
-import { dozing, serverUp, wake, type Start } from './ui/net.ts';
+import { dozing, knock, serverUp, wake, type Start } from './ui/net.ts';
 import { openPause } from './ui/pause.ts';
 import { applyScale, dotOf, scaleOf } from './ui/px.ts';
 import * as ranks from './ui/ranks.ts';
@@ -42,6 +45,7 @@ import { openSign } from './ui/signbox.ts';
 import { installCursors } from './ui/sprites.ts';
 import { bestBefore, bestSplits, claimRun, get, getJson, K, NameSet, ownsRun, pendings, set } from './ui/store.ts';
 import { Title, type TitleState } from './ui/title.ts';
+import { counting, firstCount, flush, newMark, onCount, opened, resend, stepped, trace } from './ui/trail.ts';
 import { lastReport, lateText, leaving, placeText, sending, sendLeft, Verdict, type Filed } from './ui/verdict.ts';
 import { Wait } from './ui/wait.ts';
 import { World } from './ui/world.ts';
@@ -50,8 +54,9 @@ import { World } from './ui/world.ts';
 const FAST = import.meta.env.DEV && get(K.skip) === '1';
 const cv = $<HTMLCanvasElement>('c'), rigCv = $<HTMLCanvasElement>('rig'), band = $('letterbox'), layer = $('ui'), live = $('live'), cross = $('crosshair');
 const settings = loadSettings(), auto = new AutoQuality(), input = new Input(settings);
-/** 3D 화면을 켤 수 없으면(하드웨어 가속 끔 · 막힌 드라이버) 빈 화면 대신 까닭을 보여 주고 멈춘다 */
-function open3d() { try { return { scene: new Scene3D(cv), rig: new GunRig(rigCv) }; } catch (e) { show($('nogl'), true); throw e; } }
+const small = matchMedia('(max-width: 767px)');
+/** 3D 화면을 켤 수 없으면(하드웨어 가속 끔 · 막힌 드라이버) 빈 화면 대신 까닭을 보여 주고 멈춘다. 연 횟수는 여기서 더한다 (서버를 깨우는 데까지 가지 않는다) */
+function open3d() { try { return { scene: new Scene3D(cv), rig: new GunRig(rigCv) }; } catch (e) { show($('nogl'), true); const k = opened(small.matches ? 'small' : 'nogl'); if (k) void knock(k); throw e; } }
 const { scene, rig } = open3d(), backdrop = new Backdrop(scene);
 const met = new NameSet(K.codex), cardsSeen = new NameSet(K.cards);
 const hud = new Hud(layer), chat = new Console(layer), world = new World(layer), cards = new Cards(layer), view = new SceneView(document.body), wait = new Wait(document.body);
@@ -109,8 +114,10 @@ const title = new Title({
   retry: () => { title.say(''); void sendRest(false); },
   // 아직 확인받는 중이면 살아 있는 것을 편다 (답이 오면 그 자리에서 바뀐다)
   last: () => { const v = sending() && verdict ? verdict : lastReport(); if (v) { title.close(); openReport(v, true); } },
+  count: () => openCount(),
 });
-document.body.append(title.root);
+document.body.append(title.root); title.setCount(counting());
+onCount(() => { if (run && counting() !== 'on') run.mark = null; title.setCount(counting()); }); // 하던 판의 번호도 지운다: 다시 켜도 이 판은 세지 않는다
 const titleState = (): TitleState => ({
   saved: saved(), pending: sending() || leaving() ? 'sending' : pendings().length ? 'waiting' : 'no', news: hasNews(), replay: !!get(K.story) && PROLOGUE.length > 0
 });
@@ -121,9 +128,9 @@ let held = '';
 async function sendRest(auto: boolean) {
   const t = await sendLeft(auto, () => answered()) || held; held = mode === 'film' ? t : ''; if (t) table?.reload(); if (mode === 'title') { title.refresh(titleState()); title.answer(t, !auto); } if (await serverUp()) title.setServer('ready'); // 처음에 닿지 않던 서버가 대답했다
 }
-const catchUp = (up: boolean) => { if (up && mode === 'title') void sendRest(true); };
+const catchUp = (up: boolean) => { if (up && mode === 'title') { void sendRest(true); resend(saved()); } };
 /** 서버를 깨운다: 화면이 뜰 때, 그리고 완주가 가까워질 때(3막 · 마지막 보스방). 끝낸 판을 자고 있는 서버에 올리지 않게 */
-const wakeUp = () => void wake(s => title.setServer(s)).then(catchUp);
+const wakeUp = (kind?: Open) => void wake(s => title.setServer(s), kind).then(catchUp);
 
 // ---------- 판 시작 ----------
 /** 새 판을 열기 전에: 하던 판이 있으면 지워도 되는지 먼저 묻는다 */
@@ -137,16 +144,16 @@ function fresh(open: () => void, cancel?: () => void) {
 /** 처음 온 사람에게는 장전 연습을 한 번 권한다 */
 function offer() {
   if (FAST || get(K.practice)) { begin(); return; }
-  set(K.practice, '0');
+  set(K.practice, '0'); stepped(AT.pressed);
   ask('총은 직접 장전해요', ['탄창을 빼고, 쥐고, 꽂고, 슬라이드를 당겨요.', '1분만 연습해 볼까요? 언제든 건너뛸 수 있어요.'], [
     { label: '연습하기', on: () => startPractice('run'), go: true }, { label: '바로 시작', on: begin },
   ]);
 }
 /** 시작: 토큰을 청해 두고 프롤로그를 보여 준 뒤 판을 연다 */
 function begin() {
-  ticket?.drop(); title.busy(true); run = null; set(K.run, null); const t = ticket = new Ticket();
+  ticket?.drop(); title.busy(true); run = null; set(K.run, null); const t = ticket = new Ticket(); stepped(AT.intro);
   const ready = (s: Start) => {
-    wait.close(); if (s.kind !== 'old') { launch(s.kind === 'ok' ? new Session(s.seed, s.token, s.at) : new Session(Math.floor(Math.random() * 2 ** 31), null)); return; }
+    wait.close(); if (s.kind !== 'old') { const m = newMark(); launch(s.kind === 'ok' ? new Session(s.seed, s.token, s.at, m) : new Session(Math.floor(Math.random() * 2 ** 31), null, undefined, m)); return; }
     toTitle(); ask('새 버전이 나왔어요', ['새로고침하면 바로 할 수 있어요.'], [{ label: '새로고침', on: () => location.reload(), go: true }]);
   };
   // 한 번 끝까지 깬 사람에게는 한 장만, 처음 온 사람에게는 일곱 장. 네 번째 장(배포 99%)에서 서버를 기다린다
@@ -169,10 +176,12 @@ function launch(s: Session, from?: SavedRun) {
   title.close(); prac = null; run = s; attempt = 0; missed = null; if (!from) marks = new ClockMarks(); clearFrame(); chat.clear(); guide.reset(); culprit.reset();
   director.reset(s.room.room);
   if (!s.token) chat.log(from?.late ? '시작한 지 하루가 지났어요. 기록 없이 이어서 해요' : from ? '이 판은 기록이 남지 않아요' : '서버 없이 시작했어요. 이번 판은 기록이 남지 않아요');
-  claimRun(); save(); enter();
+  if (firstCount(s)) chat.log(COUNT.line.first); claimRun(); save(); tellRun(); enter();
 }
 /** 하던 판을 적어 둔다. 다른 탭이 이어서 하고 있는 판은 건드리지 않는다 */
 const save = () => { if (run && !run.won && !run.snap.won && ownsRun()) set(K.run, JSON.stringify(run.save())); };
+/** 이름 없이 세기: 이 판의 지금까지를 보낸다 (방 · 쓰러짐 · 멈춤 · 완주). 다른 탭이 이어서 하는 판은 그 탭이 센다. leaving = 페이지를 떠나는 중 */
+const tellRun = (leaving = false) => { if (run && ownsRun()) trace(run, leaving); else if (leaving) flush(); };
 /** 다른 탭이 이 판을 이어서 하거나 새 판을 열었다: 이 탭의 판은 그만둔다 */
 function yieldRun() {
   sceneDone = null; stage.skip(); paused?.dlg.leave(); paused = null; document.querySelectorAll('dialog').forEach(d => d.close()); cards.hide(); chat.clear();
@@ -189,7 +198,7 @@ function clearFrame(all = true) { events = []; flashes = []; impacts = []; acc =
 const hhmm = (record: number) => realShort(record).split(' ')[1];
 /** 방에 들어왔다: 무대를 세우고 카드를 보여 준다 */
 function enter() {
-  const s = run!, r = s.room; scene.shot = null; scene.setRoom(r); rig.reset(); world.reset(); guide.reset(); culprit.reset();
+  const s = run!, r = s.room; scene.shot = null; scene.setRoom(r); rig.reset(); world.reset(); guide.reset(s.rooms[r.room][1]); culprit.reset(); // 이어서 돌아온 방이면 그때까지 쓰러진 수도 안다
   clearFrame(false); attempt = 0; go('play'); director.enter(r.room, 0);
   if (s.token && ((r.act === 3 && r.intro) || r.room === r.rooms - 1)) wakeUp();
   if (FAST) return;
@@ -216,10 +225,10 @@ function lastWords(was: SnapMsg): Shot[] {
 function story(was: SnapMsg, shots: Shot[], done: () => void) {
   const all = [...lastWords(was), ...shots]; for (const s of shots) director.saw(s.id); play(settings.story && !FAST ? all : [], done);
 }
-function nextRoom(was: SnapMsg) { clearFrame(false); save(); story(was, interlude(was.room, run!.splits[was.room] ?? 0) ?? [], enter); }
+function nextRoom(was: SnapMsg) { clearFrame(false); save(); tellRun(); story(was, interlude(was.room, run!.splits[was.room] ?? 0) ?? [], enter); }
 function won() {
   if (!ownsRun()) { yieldRun(); return; }
-  clearFrame(); const v = verdict = new Verdict(run!, marks, answered); story(run!.snap, ending(v.sum).shots, () => openReport(v));
+  clearFrame(); const v = verdict = new Verdict(run!, marks, answered); tellRun(); story(run!.snap, ending(v.sum).shots, () => openReport(v));
 }
 
 // ---------- 이야기 장면 ----------
@@ -278,7 +287,7 @@ document.body.append(result.root);
 
 // ---------- 장전 연습 ----------
 function startPractice(then: 'run' | 'title') {
-  title.close(); run = null; prac = new Practice(); hold = null; after = then; clearFrame(); chat.clear(); world.reset(); scene.shot = null; scene.setRoom(prac.room);
+  title.close(); run = null; prac = new Practice(); hold = null; after = then; if (then === 'run') stepped(AT.practice); clearFrame(); chat.clear(); world.reset(); scene.shot = null; scene.setRoom(prac.room);
   rig.reset(); go('practice');
 }
 let after: 'run' | 'title' = 'title';
@@ -346,7 +355,7 @@ function filmFrame(raw: number) {
 function pause() {
   if (mode === 'film') { bar.pause(); return; } // 멈춤 메뉴가 없다
   if (paused || !(mode === 'play' || mode === 'hold' || mode === 'practice')) return;
-  save(); const from = mode, s = run?.snap, line = s && run ? `${run.room.name} · 스톱워치 ${fmtRecord(s.record)} · 고친 것 ${s.kills} · 되살리기 ${s.deaths}` : ''; input.clear();
+  save(); tellRun(); const from = mode, s = run?.snap, line = s && run ? `${run.room.name} · 스톱워치 ${fmtRecord(s.record)} · 고친 것 ${s.kills} · 되살리기 ${s.deaths}` : ''; input.clear();
   go('pause'); beep.play('back');
   const quit = (t: string, l: string[], yes: string, f: () => void) => ask(t, l, [
     { label: '돌아가기', on: () => { /* 멈춤 메뉴로 */ }, go: true }, { label: yes, on: () => { paused = null; dlg.leave(); cards.hide(); hold = null; f(); } },
@@ -365,11 +374,11 @@ function pause() {
   });
   paused = { from, dlg };
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); pause(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); tellRun(true); pause(); } });
 addEventListener('blur', () => { input.clear(); if (!FAST && mode !== 'film') pause(); }); // 다시 보기는 옆에 창을 띄워 두고 봐도 된다
-addEventListener('pagehide', save);
+addEventListener('pagehide', () => { save(); tellRun(true); });
 matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => apply(settings, 'motion'));
-const small = matchMedia('(max-width: 767px)'); small.addEventListener('change', () => { if (small.matches) pause(); });
+small.addEventListener('change', () => { if (small.matches) pause(); });
 for (const c of [cv, rigCv]) c.addEventListener('webglcontextlost', pause); // 화면이 끊기면(드라이버 재시작 등) 보이지 않는 채로 돌리지 않는다
 
 // ---------- 입력 ----------
@@ -428,9 +437,9 @@ function simulate(raw: number) {
       for (const t of newLines(was.log, s.snap.log)) if (!quiet(t)) chat.log(t);
       culprit.tick(s.snap, ev); marks.frame(s.snap, ev, TICK);
       if (s.won) { won(); return; } if (changed) { nextRoom(was); return; }
-      if (ev.includes('dead') || s.runner.ticks % SAVE_TICKS === 0) save();
+      const fell = ev.includes('dead'); if (fell || s.runner.ticks % SAVE_TICKS === 0) save(); if (fell) tellRun(); // 사람은 대개 쓰러진 뒤에 그만둔다: 떠나는 순간에 기대지 않는다
       if (was.dead && !s.snap.dead) {
-        attempt++; clearFrame(false); scene.restart(); rig.reset(); culprit.reset(); guide.reset(); world.reset(); director.enter(s.room.room, attempt);
+        attempt++; clearFrame(false); scene.restart(); rig.reset(); guide.again(s.rooms[s.room.room][1], culprit.kind, s.room, s.snap.gun.slots); culprit.reset(); world.reset(); director.enter(s.room.room, attempt);
         hold = { kind: 'respawn', t: 0, min: 0.35, auto: true, closing: 0, seen: true }; go('hold'); return;
       }
     }
@@ -494,7 +503,7 @@ function game(dt: number, now: number) {
 }
 
 beep.play = k => { if (k === 'boss') later.push(k); else audio.ui(k); }; addEventListener('resize', resize); apply(settings); resize(); toTitle();
-wakeUp(); requestAnimationFrame(frame);
+wakeUp(opened(small.matches ? 'small' : 'play')); requestAnimationFrame(frame);
 if (import.meta.env.DEV) Object.assign(window, { __app: {
   get mode() { return mode; }, get run() { return run; }, get prac() { return prac; }, get hold() { return hold; }, get verdict() { return verdict; }, get marks() { return marks; },
   watch, get film() { return film; }, bar, chat, director, hud, world, cards, view, stage, title, result, settings, apply, play, met, toTitle, won, guide,

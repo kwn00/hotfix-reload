@@ -28,7 +28,7 @@ export const filmId = (rid: string): string => createHash('sha256').update(`hotf
 const told = (version: string) => { const v = /^(\d+)\.(\d+)\./.exec(version); return !!v && (Number(v[1]) > 0 || Number(v[2]) >= 8); };
 
 /** 한국 날짜 */
-const day = (at: number) => new Date(at + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+export const day = (at: number) => new Date(at + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 /** 한 번 읽은 것으로 센 순위 */
 export class Ranking {
