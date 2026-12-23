@@ -9,8 +9,8 @@ import type { RunStore } from './store.ts';
 export interface TrailRow extends Trail { day: string }
 /** 그날 그 화면으로 게임을 연 횟수 */
 export interface OpenRow { day: string; kind: Open; n: number }
-/** 감추기 전의 셈 (밖으로 내보내지 않는다). since: 가장 오래된 날 · asks: 표의 1 ~ 6번 줄마다 [바탕, 그런 판] · sent: 끝까지 깼고 판 토큰이 있던 판 · saved: 그사이에 시작해 runs 에 저장된 완주 */
-export interface TrailSums { since: string | null; pressed: number; opens: Record<Open, number>; asks: [of: number, n: number][]; sent: number; saved: number }
+/** 감추기 전의 셈 (밖으로 내보내지 않는다). since: 가장 오래된 자국의 날 · began: 게임을 처음 연 날 (4주를 세는 첫날) · asks: 표의 1 ~ 6번 줄마다 [바탕, 그런 판] · sent: 끝까지 깼고 판 토큰이 있던 판 · saved: since 부터 시작해 runs 에 저장된 완주 */
+export interface TrailSums { since: string | null; began: string | null; pressed: number; opens: Record<Open, number>; asks: [of: number, n: number][]; sent: number; saved: number }
 
 /** 마지막 소식에서 이만큼 조용하면 적는다. 무료 서버는 15분 동안 접속이 없으면 잠들므로 그보다 짧아야 한다 */
 export const QUIET_MS = 10 * 60_000;
@@ -29,7 +29,7 @@ export const yearAgo = (today: string) => { const [y, m, d] = today.split('-').m
 /** 표가 보는 날. settled: 시작한 지 사흘이 지났으면 멈춘 판이다 · month: 4주의 첫날 · landed: 이틀이 지났으면 완주가 저장됐어야 한다 */
 export const spans = (today: string) => ({ settled: ago(today, 3), month: ago(today, 27), landed: ago(today, 2) });
 
-/** 한 판의 두 소식을 하나로. 어떤 차례로 와도 더 나아간 (at, ticks) 가 남는다. 판 토큰도 그 소식의 것이다: 하루를 넘겨 이어서 하면 빠지고, 그 완주는 저장되지 않는 것이 맞다. 날짜 · 버전 · far 는 먼저 온 것 (저장소의 WALK 와 같은 규칙) */
+/** 한 판의 두 소식을 하나로. 어떤 차례로 와도 더 나아간 (at, ticks) 가 남는다. 판 토큰도 그 소식의 것이다: 하루를 넘겨 이어서 하면 빠지고, 그 완주는 저장되지 않는 것이 맞다. 날짜 · 버전 · first 는 먼저 온 것 (저장소의 WALK 와 같은 규칙) */
 export function merged(a: TrailRow, b: TrailRow): TrailRow {
   const later = b.at > a.at || (b.at === a.at && b.ticks > a.ticks); return later ? { ...a, rec: b.rec, at: b.at, ticks: b.ticks, rooms: b.rooms } : a;
 }
@@ -46,7 +46,7 @@ export function asks(rows: readonly TrailRow[]): TrailSums['asks'] {
   ];
 }
 
-/** 바탕이 이만큼은 돼야 말한다 · 이보다 작은 수는 감춘다: 사람이 적을 때 한 사람이 보이지 않게 */
+/** 바탕이 이만큼은 돼야 말한다 · 이보다 작은 수는 감춘다: 사람이 적을 때 한 번 읽어서는 한 사람이 보이지 않게 (자주 읽어 빼는 것까지 막지는 못한다: 결정 문서의 '남은 약점') */
 const BASE = 10, FEW = 5;
 const WHY = { base: '바탕이 10 아래예요', few: '5 아래예요', near: '앞 줄의 바탕에서 빼면 감춘 수가 나와요' };
 type Hid = Record<string, string>;
@@ -70,7 +70,7 @@ export function table(s: TrailSums, today: string): TrailTable {
     const near = i === 1 && s.asks[0][1] < FEW; if (near) hidden.of = WHY.near;
     return { no, what, of: near ? null : of, n: few(hidden, 'n', n), over: n * 10 >= of * (of < 20 ? 6 : 4), hidden };
   });
-  const weeks4 = s.since !== null && s.since <= spans(today).month, sh: Hid = {}, wh: Hid = {}, scarce = OPENS.reduce((n, k) => n + s.opens[k], 0) < BASE; if (s.pressed < BASE) sh.pressed = WHY.base;
+  const weeks4 = s.began !== null && s.began <= spans(today).month, sh: Hid = {}, wh: Hid = {}, scarce = OPENS.reduce((n, k) => n + s.opens[k], 0) < BASE; if (s.pressed < BASE) sh.pressed = WHY.base;
   const opens = Object.fromEntries(OPENS.map(k => [k, scarce ? (sh[k] = WHY.base, null) : few(sh, k, s.opens[k])])) as TrailTable['start']['opens'];
   return {
     rules: REPLAY_VERSION, day: today, since: s.since, help: HELP, rows,

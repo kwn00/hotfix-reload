@@ -55,8 +55,10 @@ const FAST = import.meta.env.DEV && get(K.skip) === '1';
 const cv = $<HTMLCanvasElement>('c'), rigCv = $<HTMLCanvasElement>('rig'), band = $('letterbox'), layer = $('ui'), live = $('live'), cross = $('crosshair');
 const settings = loadSettings(), auto = new AutoQuality(), input = new Input(settings);
 const small = matchMedia('(max-width: 767px)');
+/** 게임을 연 횟수에 더할 것. 타이틀을 볼 수 없는 두 화면(작은 화면 · 3D 못 켬)에서는 센다는 말을 그 자리에 적는다 (정말 셀 때만) */
+function tellOpen(kind: Open) { const k = opened(kind); if (k) document.querySelectorAll<HTMLElement>('.opens').forEach(e => { text(e, COUNT.line.opened); show(e, true); }); return k; }
 /** 3D 화면을 켤 수 없으면(하드웨어 가속 끔 · 막힌 드라이버) 빈 화면 대신 까닭을 보여 주고 멈춘다. 연 횟수는 여기서 더한다 (서버를 깨우는 데까지 가지 않는다) */
-function open3d() { try { return { scene: new Scene3D(cv), rig: new GunRig(rigCv) }; } catch (e) { show($('nogl'), true); const k = opened(small.matches ? 'small' : 'nogl'); if (k) void knock(k); throw e; } }
+function open3d() { try { return { scene: new Scene3D(cv), rig: new GunRig(rigCv) }; } catch (e) { show($('nogl'), true); const k = tellOpen(small.matches ? 'small' : 'nogl'); if (k) void knock(k); throw e; } }
 const { scene, rig } = open3d(), backdrop = new Backdrop(scene);
 const met = new NameSet(K.codex), cardsSeen = new NameSet(K.cards);
 const hud = new Hud(layer), chat = new Console(layer), world = new World(layer), cards = new Cards(layer), view = new SceneView(document.body), wait = new Wait(document.body);
@@ -198,7 +200,7 @@ function clearFrame(all = true) { events = []; flashes = []; impacts = []; acc =
 const hhmm = (record: number) => realShort(record).split(' ')[1];
 /** 방에 들어왔다: 무대를 세우고 카드를 보여 준다 */
 function enter() {
-  const s = run!, r = s.room; scene.shot = null; scene.setRoom(r); rig.reset(); world.reset(); guide.reset(s.rooms[r.room][1]); culprit.reset(); // 이어서 돌아온 방이면 그때까지 쓰러진 수도 안다
+  const s = run!, r = s.room; scene.shot = null; scene.setRoom(r); rig.reset(); world.reset(s.junk); guide.reset(s.rooms[r.room][1], s.junk); culprit.reset(); // 이어서 돌아온 방이면 그때까지 쓰러진 수와 내가 뺀 빈 탄창도 안다
   clearFrame(false); attempt = 0; go('play'); director.enter(r.room, 0);
   if (s.token && ((r.act === 3 && r.intro) || r.room === r.rooms - 1)) wakeUp();
   if (FAST) return;
@@ -503,7 +505,7 @@ function game(dt: number, now: number) {
 }
 
 beep.play = k => { if (k === 'boss') later.push(k); else audio.ui(k); }; addEventListener('resize', resize); apply(settings); resize(); toTitle();
-wakeUp(opened(small.matches ? 'small' : 'play')); requestAnimationFrame(frame);
+wakeUp(tellOpen(small.matches ? 'small' : 'play')); requestAnimationFrame(frame);
 if (import.meta.env.DEV) Object.assign(window, { __app: {
   get mode() { return mode; }, get run() { return run; }, get prac() { return prac; }, get hold() { return hold; }, get verdict() { return verdict; }, get marks() { return marks; },
   watch, get film() { return film; }, bar, chat, director, hud, world, cards, view, stage, title, result, settings, apply, play, met, toTitle, won, guide,

@@ -133,5 +133,10 @@ export class Practice {
   private next(ev: string[]) {
     const was = this.step.id; this.i++; this.idle = 0; this.since = this.t;
     if (was === 'lock' && ev.includes('eject')) this.i++; // 안내를 다 읽기 전에 R 을 눌렀다
+    // 줍기를 말하는 단계다. 발밑의 것은 방금 내가 뺀 빈 탄창이라 치우고(진짜 판에서도 그것은 권하지 않는다), 앞길에 주울 것이 없으면(탄을 다 빗맞힌 사람) 하나 놓는다
+    if (this.step.id === 'door') {
+      const s = this.runner.state; s.mags = s.mags.filter(m => m.rounds > 0);
+      if (!s.mags.some(m => m.x > s.p.x + 30 && m.x < 29 * TILE)) s.mags.push({ id: s.nextId++, x: Math.max(s.p.x, Math.min(s.p.x + 4 * TILE, 28.5 * TILE)), y: 11 * TILE, rounds: 5 });
+    }
   }
 }

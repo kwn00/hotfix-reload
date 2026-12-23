@@ -63,10 +63,10 @@
 
 어느 방이 너무 어려운지 알려고, 판마다 어디까지 갔는지 셉니다. 순위 · 기록과 섞지 않고, 게임 화면에 숫자를 내지 않습니다.
 
-- 보내는 것: 어디까지 갔는지(시작 · 연습 · 첫 장면 · 방 · 끝), 방마다 걸린 시간 · 쓰러진 횟수 · 주운 탄창 수, 모두 걸린 시간, 그 판 전에 가장 멀리 간 방, 기록이 남는 판인지(판 토큰이 있는지), 게임 버전과 규칙 번호. 판마다 새로 뽑은 번호를 붙입니다. 게임을 연 횟수는 하루에 숫자 하나로 더하고, 창이 좁거나 3D 를 못 켜서 할 수 없던 것은 따로 더합니다.
+- 보내는 것: 어디까지 갔는지(시작 · 연습 · 첫 장면 · 방 · 끝), 방마다 걸린 시간 · 쓰러진 횟수 · 주운 탄창 수, 모두 걸린 시간, 처음 하는 판인지, 기록이 남는 판인지(판 토큰이 있는지), 게임 버전과 규칙 번호. 판마다 새로 뽑은 번호를 붙입니다. 게임을 연 횟수는 하루에 숫자 하나로 더하고, 창이 좁거나 3D 를 못 켜서 할 수 없던 것은 따로 더합니다.
 - 담지 않는 것: 이름, 열쇠, 판 토큰, 시드, 입력 기록, 남은 탄과 쏜 수, 무엇에 쓰러졌는지. 요청에 실려 오는 주소와 브라우저의 종류도 적지 않습니다 (주소는 너무 잦은 요청을 막는 데만 봅니다).
-- 서버에는 날짜만 남고 몇 시였는지는 적지 않습니다. 판 기록 · 순위와 잇지 않습니다 (끝까지 깬 판은 방마다 걸린 시간이 완주 기록과 같아 맞춰 볼 수는 있지만, 하지 않습니다). 열두 달이 지나면 지웁니다.
-- 끄기: 타이틀 오른쪽 아래의 `무엇을 세나요?` 나 설정의 `이름 없이 세기`. 브라우저가 추적 거부(Global Privacy Control · Do Not Track)를 보내면 세지 않습니다. 장전 연습만 한 것과 다시 보기도 세지 않습니다.
+- 서버에는 날짜만 남고 몇 시였는지는 적지 않습니다. 판 기록 · 순위와 잇지 않습니다 (끝까지 깬 판은 방마다 걸린 시간이 완주 기록과 같고, 사람이 적으면 날짜로도 짐작할 수 있습니다. 하지 않습니다). 열두 달이 지나면 지웁니다.
+- 끄기: 타이틀 오른쪽 아래의 `무엇을 세나요?` 나 설정의 `이름 없이 세기`. 브라우저가 추적 거부(Global Privacy Control · Do Not Track)를 보내면 세지 않습니다. 메뉴에서 장전 연습만 따로 한 것과 다시 보기도 세지 않습니다.
 - 정한 까닭은 `docs/design/trail-0.9.md` 에 있습니다.
 
 ## 구조와 보안
@@ -119,7 +119,7 @@ Render 대시보드 → 서비스 → **Environment** 에 `DATABASE_URL`(Neon �
 
 - `runs`: 판마다 한 행. `record_ms` 가 순위의 기준, `player` 가 임자(열쇠의 해시. 0.6.0 까지의 판은 다시 올린 것이 아니면 비어 있음), `splits` 가 방마다의 기록 시간, `version` 이 판을 시작한 게임 버전, `log_gz` 가 완주한 판의 입력 기록(다시 보기가 읽는 것. 끝까지 깨지 못한 판은 비어 있음)
 - `players`: 완주한 브라우저마다 한 행. 순위에 적은 이름(`name`)과 가림(`hidden`)
-- `trails`: 이름 없이 세기. 판마다 한 행. `id` 는 화면이 새로 뽑은 번호라 `runs` · `players` 의 것과 이어지지 않고, `day` 는 처음 받은 한국 날짜, `at` 은 닿은 자리(-3 시작을 누름 · -2 연습 · -1 첫 장면 · 0 ~ 14 방 · 15 끝까지 깸), `far` 는 그 판 전에 가장 멀리 간 방(-1 = 처음), `rec` 는 판 토큰이 있는가(하루를 넘겨 이어서 하면 빠짐), `secs` · `falls` · `picks` 는 방마다 걸린 초 · 쓰러진 횟수 · 주운 탄창 수
+- `trails`: 이름 없이 세기. 판마다 한 행. `id` 는 화면이 새로 뽑은 번호라 `runs` · `players` 의 것과 이어지지 않고, `day` 는 처음 받은 한국 날짜, `at` 은 닿은 자리(-3 시작을 누름 · -2 연습 · -1 첫 장면 · 0 ~ 14 방 · 15 끝까지 깸), `first` 는 그 브라우저에서 처음 하는 판인가, `rec` 는 기록이 남는 판인가(판 토큰이 있고 시작한 지 하루가 지나지 않음), `secs` · `falls` · `picks` 는 방마다 걸린 초 · 쓰러진 횟수 · 주운 탄창 수
 - `opens`: 게임을 연 횟수. 날과 화면(`play` · `small` · `nogl`)마다 숫자 하나
 
 `trails` 와 `opens` 는 화면이 보낸 값이고 판 기록이 아닙니다: 열두 달이 지난 행은 서버가 지웁니다. 올 때마다 적으면 DB 가 잠들지 못해 무료 한도를 넘으므로, 메모리에 모았다가 10분 조용하거나 한 시간이 지나거나 서버가 꺼질 때 한꺼번에 적습니다. 그래서 방금 한 판은 바로 보이지 않습니다.
@@ -153,8 +153,8 @@ UPDATE players SET hidden = NULL   WHERE id = '위에서 찾은 id'; -- 되돌�
 `GET /api/trails` 를 브라우저에서 열면 표가 나옵니다.
 
 - `rows`: 처음 온 사람의 첫 판 가운데 시작한 지 사흘이 지난 것. '읽는 법'의 1 ~ 6번 줄입니다. `of` 가 바탕, `n` 이 그런 판, `over` 가 `true` 면 그 줄의 문턱을 넘은 것입니다. 4번 줄이 함께 넘었으면 3번이 아니라 4번을 따릅니다.
-- `start`: 0번 줄. 4주 동안 시작을 누른 새 사람(`pressed`)과 게임을 연 횟수(`opens`). `weeks4` 가 `false` 면 아직 4주가 차지 않아 `over` 를 말하지 않습니다.
-- `wins`: 7번 줄. 끝까지 깼고 판 토큰이 있던 판(`sent`)과 그사이에 시작해 서버에 저장된 완주(`saved`). `lost` 가 `true` 면 올리기를 먼저 살펴봅니다. 저장된 쪽이 많은 것은 정상입니다 (세지 않는 사람이 있습니다). 하루를 넘겨 이어서 깬 판은 토큰이 빠진 채 끝나므로 세지 않습니다.
+- `start`: 0번 줄. 4주 동안 시작을 누른 새 사람(`pressed`)과 게임을 연 횟수(`opens`). 4주는 세기 시작한 뒤 누가 게임을 처음 연 날부터 셉니다. `weeks4` 가 `false` 면 아직 4주가 차지 않아 `over` 를 말하지 않습니다.
+- `wins`: 7번 줄. 끝까지 깼고 판 토큰이 있던 판(`sent`)과, 세기 시작한 날부터 시작해 서버에 저장된 완주(`saved`). `lost` 가 `true` 면 올리기를 먼저 살펴봅니다. 저장된 쪽이 많은 것은 정상입니다 (세지 않는 사람이 있습니다). 시작한 지 하루를 넘겨 깬 판은 기록이 남지 않으므로 세지 않습니다. 저장된 쪽은 최근 이틀의 것까지 세므로, 사라진 완주가 며칠 가려질 수 있습니다.
 - 수가 `null` 이면 감춘 것이고, 같은 자리의 `hidden` 에 까닭이 있습니다: 바탕이 10 아래 · 5 아래 · 다른 수에서 빼면 감춘 수가 나오는 것. `over` 가 `null` 이면 아직 말할 수 없는 것입니다.
 
 감추지 않은 수와 날마다의 숫자는 Neon 의 SQL 편집기에서 봅니다. 숫자를 다른 곳에 옮길 때 5 아래는 '5 미만'으로 적습니다.
@@ -163,26 +163,27 @@ UPDATE players SET hidden = NULL   WHERE id = '위에서 찾은 id'; -- 되돌�
 -- 읽는 표. '말할 수 있나'가 '예'인 줄만 믿습니다. 이상한 날은 첫 줄에 적어 빼고 읽습니다: VALUES (DATE '2026-12-25'), (DATE '2026-12-31')
 WITH skip(day) AS (VALUES (DATE '2000-01-01')),
 all_t AS (SELECT * FROM trails WHERE replay_version = (SELECT max(replay_version) FROM trails) AND day NOT IN (SELECT day FROM skip)),
-d AS (SELECT (now() AT TIME ZONE 'Asia/Seoul')::date AS today, min(day) AS since FROM all_t),
-t AS (SELECT at, coalesce(falls[at + 1], 0) AS here, (SELECT sum(x) FROM unnest(picks) x)::numeric / nullif((SELECT sum(x) FROM unnest(falls) x) + cardinality(falls), 0) AS pick FROM all_t, d WHERE far = -1 AND day <= today - 3),
+d AS (SELECT (now() AT TIME ZONE 'Asia/Seoul')::date AS today, min(day) AS since, least(min(day), (SELECT min(day) FROM opens WHERE day NOT IN (SELECT day FROM skip)
+  AND day >= coalesce((SELECT max(day) FROM trails WHERE replay_version < (SELECT max(replay_version) FROM trails)), '-infinity'))) AS began FROM all_t),
+t AS (SELECT at, coalesce(falls[at + 1], 0) AS here, (SELECT sum(x) FROM unnest(picks) x)::numeric / nullif((SELECT sum(x) FROM unnest(falls) x) + cardinality(falls), 0) AS pick FROM all_t, d WHERE first AND day <= today - 3),
 q(no, what, n, k) AS (
-  SELECT 0, '4주 동안 시작을 누른 새 사람', NULL, count(*) FILTER (WHERE far = -1 AND day > today - 28) FROM all_t, d
+  SELECT 0, '4주 동안 시작을 누른 새 사람', NULL, count(*) FILTER (WHERE first AND day > today - 28) FROM all_t, d
   UNION ALL SELECT 1, '시작을 눌렀지만 첫 방에 못 들어옴', count(*), count(*) FILTER (WHERE at < 0) FROM t
   UNION ALL SELECT 2, '1 · 2번 방에서 세 번 미만 쓰러지고 멈춤', count(*) FILTER (WHERE at >= 0), count(*) FILTER (WHERE at IN (0, 1) AND here < 3) FROM t
   UNION ALL SELECT 3, '3 ~ 5번 방에서 세 번 이상 쓰러지고 멈춤', count(*) FILTER (WHERE at >= 2), count(*) FILTER (WHERE at BETWEEN 2 AND 4 AND here >= 3) FROM t
   UNION ALL SELECT 4, '3 의 사람들이 탄창을 거의 안 주움', count(*) FILTER (WHERE at BETWEEN 2 AND 4 AND here >= 3), count(*) FILTER (WHERE at BETWEEN 2 AND 4 AND here >= 3 AND pick < 0.34) FROM t
   UNION ALL SELECT 5, '3번 방부터 세 번 미만 쓰러지고 멈춤', count(*) FILTER (WHERE at >= 2), count(*) FILTER (WHERE at BETWEEN 2 AND 14 AND here < 3) FROM t
   UNION ALL SELECT 6, '11 ~ 15번 방에서 세 번 이상 쓰러지고 멈춤', count(*) FILTER (WHERE at >= 10), count(*) FILTER (WHERE at BETWEEN 10 AND 14 AND here >= 3) FROM t
-  UNION ALL SELECT 7, '끝까지 깼고 판 토큰이 있던 판 (바탕은 그사이 저장된 완주)', (SELECT count(*) FROM runs WHERE won AND replay_version = (SELECT max(replay_version) FROM trails)
-    AND (started_at AT TIME ZONE 'Asia/Seoul')::date BETWEEN since AND today - 2 AND (started_at AT TIME ZONE 'Asia/Seoul')::date NOT IN (SELECT day FROM skip)), count(*) FILTER (WHERE at = 15 AND rec AND day <= today - 2) FROM all_t, d GROUP BY since, today
+  UNION ALL SELECT 7, '끝까지 깼고 판 토큰이 있던 판 (바탕은 저장된 완주)', (SELECT count(*) FROM runs WHERE won AND replay_version = (SELECT max(replay_version) FROM trails)
+    AND (started_at AT TIME ZONE 'Asia/Seoul')::date >= since AND (started_at AT TIME ZONE 'Asia/Seoul')::date NOT IN (SELECT day FROM skip)), count(*) FILTER (WHERE at = 15 AND rec AND day <= today - 2) FROM all_t, d GROUP BY since, today
 )
 SELECT no AS "번호", what AS "물음", k AS "그런 판", n AS "바탕",
-  CASE WHEN no = 0 THEN CASE WHEN since <= today - 27 THEN '예' ELSE '4주가 안 참' END WHEN no = 7 OR n >= 10 THEN '예' ELSE '아직' END AS "말할 수 있나",
-  CASE WHEN CASE no WHEN 0 THEN k < 10 AND since <= today - 27 WHEN 7 THEN k > n ELSE n >= 10 AND k >= n * CASE WHEN n < 20 THEN 0.6 ELSE 0.4 END END THEN '넘음' ELSE '' END AS "문턱" FROM q, d ORDER BY no;
+  CASE WHEN no = 0 THEN CASE WHEN began <= today - 27 THEN '예' ELSE '4주가 안 참' END WHEN no = 7 OR n >= 10 THEN '예' ELSE '아직' END AS "말할 수 있나",
+  CASE WHEN CASE no WHEN 0 THEN k < 10 AND began <= today - 27 WHEN 7 THEN k > n ELSE n >= 10 AND k >= n * CASE WHEN n < 20 THEN 0.6 ELSE 0.4 END END THEN '넘음' ELSE '' END AS "문턱" FROM q, d ORDER BY no;
 
 -- 자리마다: 처음 온 사람이 어디에서 멈췄고, 멈춘 판과 지나간 판이 그 방에서 어떻게 달랐나. 방 하나만 튀는 것은 우연이니 위의 표로 정하고, 여기서는 까닭만 짐작합니다
 WITH skip(day) AS (VALUES (DATE '2000-01-01')),
-t AS (SELECT * FROM trails WHERE replay_version = (SELECT max(replay_version) FROM trails) AND far = -1 AND day <= (now() AT TIME ZONE 'Asia/Seoul')::date - 3 AND day NOT IN (SELECT day FROM skip))
+t AS (SELECT * FROM trails WHERE replay_version = (SELECT max(replay_version) FROM trails) AND first AND day <= (now() AT TIME ZONE 'Asia/Seoul')::date - 3 AND day NOT IN (SELECT day FROM skip))
 SELECT CASE r WHEN -3 THEN '시작을 누름' WHEN -2 THEN '연습' WHEN -1 THEN '첫 장면' WHEN 15 THEN '끝까지 깸' ELSE r + 1 || '번 방' END AS "자리",
   count(*) FILTER (WHERE at >= r) AS "온 판", count(*) FILTER (WHERE at = r) AS "멈춘 판",
   round(avg(falls[r + 1]) FILTER (WHERE at = r), 1) AS "멈춘 판의 쓰러짐", round(avg(falls[r + 1]) FILTER (WHERE at > r), 1) AS "지나간 판의 쓰러짐",
@@ -192,7 +193,7 @@ FROM t, generate_series(-3, 15) r GROUP BY r ORDER BY r;
 
 -- 날마다: 튀는 날(장난 · 시험 삼아 한 날)을 찾아 위의 skip 에 적습니다
 SELECT day AS "날", (SELECT string_agg(DISTINCT version, ' · ') FROM trails t WHERE t.day = d.day) AS "버전",
-  (SELECT count(*) FROM trails t WHERE t.day = d.day) AS "시작", (SELECT count(*) FROM trails t WHERE t.day = d.day AND far = -1) AS "처음 온 사람", (SELECT count(*) FROM trails t WHERE t.day = d.day AND at >= 0) AS "첫 방",
+  (SELECT count(*) FROM trails t WHERE t.day = d.day) AS "시작", (SELECT count(*) FROM trails t WHERE t.day = d.day AND first) AS "처음 온 사람", (SELECT count(*) FROM trails t WHERE t.day = d.day AND at >= 0) AS "첫 방",
   (SELECT count(*) FROM trails t WHERE t.day = d.day AND at >= 5) AS "2막", (SELECT count(*) FROM trails t WHERE t.day = d.day AND at >= 10) AS "3막", (SELECT count(*) FROM trails t WHERE t.day = d.day AND at = 15) AS "끝까지",
   coalesce(sum(n) FILTER (WHERE kind = 'play'), 0) AS "연 횟수", coalesce(sum(n) FILTER (WHERE kind = 'small'), 0) AS "작은 화면", coalesce(sum(n) FILTER (WHERE kind = 'nogl'), 0) AS "3D 못 켬"
 FROM (SELECT day FROM trails UNION SELECT day FROM opens) d LEFT JOIN opens o USING (day) GROUP BY day ORDER BY day DESC LIMIT 60;

@@ -12,13 +12,13 @@ import { ago, asks, COOL_MS, COUNT_MS, LONG_MS, MAX_BOX, merged, QUIET_MS, RETRY
 
 const TODAY = '2026-12-27', id = (n: number | string) => String(n).padStart(16, '0'), quiet = (t: TestContext) => t.mock.method(console, 'error', () => {}), idle = () => new Promise(r => setImmediate(r));
 /** at 까지 간 판. here: 마지막 방에서 쓰러진 수 */
-const trail = (n: number | string, at: number, here = 0, o: Partial<Trail> = {}): Trail => ({ id: id(n), v: V, app: '0.9.0', far: -1, rec: true, at, ticks: Math.max(0, at) * 900 + here, rooms: Array.from({ length: Math.max(0, Math.min(at + 1, AT.won)) }, (_, r): RoomTrail => [30, r === at ? here : 0, 1]), ...o });
+const trail = (n: number | string, at: number, here = 0, o: Partial<Trail> = {}): Trail => ({ id: id(n), v: V, app: '0.9.0', first: true, rec: true, at, ticks: Math.max(0, at) * 900 + here, rooms: Array.from({ length: Math.max(0, Math.min(at + 1, AT.won)) }, (_, r): RoomTrail => [30, r === at ? here : 0, 1]), ...o });
 const row = (n: number | string, at: number, here = 0, o: Partial<TrailRow> = {}): TrailRow => ({ ...trail(n, at, here), day: '2026-12-20', ...o });
-const sums = (o: Partial<TrailSums> = {}): TrailSums => ({ since: '2026-11-01', pressed: 50, opens: { play: 80, small: 20, nogl: 6 }, asks: Array.from({ length: 6 }, (): [number, number] => [30, 6]), sent: 6, saved: 7, ...o });
+const sums = (o: Partial<TrailSums> = {}): TrailSums => ({ since: '2026-11-01', began: '2026-11-01', pressed: 50, opens: { play: 80, small: 20, nogl: 6 }, asks: Array.from({ length: 6 }, (): [number, number] => [30, 6]), sent: 6, saved: 7, ...o });
 
 /** 한 판이 보내는 소식을 차례대로. 끝은 at · 마지막 방에서 쓰러진 수는 rnd 가 정한다. rec 인 판의 몇은 도중에 하루를 넘겨 판 토큰이 빠진다 */
-function walk(n: number | string, rnd: () => number, far: number, at: number, rec: boolean): Trail[] {
-  const out: Trail[] = [], rooms: RoomTrail[] = []; let ticks = 0; const late = rnd() < 0.2 ? Math.floor(rnd() * 16) : 99, say = (at: number, rec: boolean) => out.push({ id: id(n), v: V, app: '0.9.0', far, rec: rec && at < late, at, ticks, rooms: rooms.map((r): RoomTrail => [...r]) });
+function walk(n: number | string, rnd: () => number, first: boolean, at: number, rec: boolean): Trail[] {
+  const out: Trail[] = [], rooms: RoomTrail[] = []; let ticks = 0; const late = rnd() < 0.2 ? Math.floor(rnd() * 16) : 99, say = (at: number, rec: boolean) => out.push({ id: id(n), v: V, app: '0.9.0', first, rec: rec && at < late, at, ticks, rooms: rooms.map((r): RoomTrail => [...r]) });
   for (let a: number = AT.pressed; a <= Math.min(at, AT.won); a++) {
     if (a >= 0 && a < AT.won) rooms.push([0, 0, 0]); say(a, rec && a >= AT.intro); if (a < 0 || a >= AT.won) continue; const r = rooms[a];
     for (let falls = Math.floor(rnd() * (a === at ? 7 : 3)), k = 0; k <= falls; k++) { const s = 1 + Math.floor(rnd() * 60); ticks += s * 30 + Math.floor(rnd() * 30); r[0] += s; r[2] += rnd() < 0.4 ? 1 : 0; if (k < falls) { r[1]++; say(a, rec); } }
@@ -29,14 +29,14 @@ function walk(n: number | string, rnd: () => number, far: number, at: number, re
 test('받는 모양: 방의 수가 닿은 자리와 맞아야 하고, 큰 수는 자르고, 모르는 것은 담지 않는다', () => {
   for (const at of [-3, -2, -1, 0, 7, 14, 15]) { const x = trail('a', at); assert.deepEqual(readTrail({ ...x, seed: 7, ammo: 3, player: 'k' }), x); }
   assert.deepEqual(readTrail(trail('a', 0, 0, { rooms: [[7201, 1000, 5000]] }))!.rooms, [[7200, 999, 999]]); const x = trail('a', 1);
-  for (const o of [{ id: 'a' }, { id: `${id('a').slice(1)}!` }, { v: 2 }, { v: V + 1 }, { app: '0.9' }, { app: '0.9.0-봇' }, { far: -2 }, { far: 15 }, { far: null }, { rec: 1 }, { at: 16 }, { at: -4 }, { at: 0 }, { at: 2 }, { at: 0.5 }, { ticks: -1 }, { ticks: 2 ** 31 }, { rooms: null }, { rooms: [[1, 2, 3]] }, { rooms: [[1, 2, 3], [1, 2]] }, { rooms: [[1, 2, 3], [1, 2, -1]] }, { rooms: [[1, 2, 3], [1, 2, '3']] }]) assert.equal(readTrail({ ...x, ...o }), null, JSON.stringify(o));
+  for (const o of [{ id: 'a' }, { id: `${id('a').slice(1)}!` }, { v: 2 }, { v: V + 1 }, { app: '0.9' }, { app: '0.9.0-봇' }, { first: -1 }, { first: null }, { rec: 1 }, { at: 16 }, { at: -4 }, { at: 0 }, { at: 2 }, { at: 0.5 }, { ticks: -1 }, { ticks: 2 ** 31 }, { rooms: null }, { rooms: [[1, 2, 3]] }, { rooms: [[1, 2, 3], [1, 2]] }, { rooms: [[1, 2, 3], [1, 2, -1]] }, { rooms: [[1, 2, 3], [1, 2, '3']] }]) assert.equal(readTrail({ ...x, ...o }), null, JSON.stringify(o));
   for (const o of [null, 1, 'x', [], {}]) assert.equal(readTrail(o), null);
 });
 
-test('합치기: 어떤 차례로 와도 더 나아간 소식이 남고, 판 토큰도 그 소식의 것이다. 날짜 · 버전 · far 는 먼저 온 것', () => {
+test('합치기: 어떤 차례로 와도 더 나아간 소식이 남고, 판 토큰도 그 소식의 것이다. 날짜 · 버전 · first 는 먼저 온 것', () => {
   const rnd = mulberry32(3);
   for (let i = 0; i < 200; i++) {
-    const all = walk('a', rnd, 2, Math.floor(rnd() * 19) - 3, rnd() < 0.7), last = all.at(-1)!, mix = all.map(x => [rnd(), x] as const).sort((x, y) => x[0] - y[0]).map((x, k): TrailRow => ({ ...x[1], day: `2026-12-${20 + (k > 0 ? 1 : 0)}`, app: `0.9.${k}` })), m = mix.reduce(merged);
+    const all = walk('a', rnd, false, Math.floor(rnd() * 19) - 3, rnd() < 0.7), last = all.at(-1)!, mix = all.map(x => [rnd(), x] as const).sort((x, y) => x[0] - y[0]).map((x, k): TrailRow => ({ ...x[1], day: `2026-12-${20 + (k > 0 ? 1 : 0)}`, app: `0.9.${k}` })), m = mix.reduce(merged);
     assert.deepEqual(m, { ...last, day: '2026-12-20', app: '0.9.0' }); assert.deepEqual(merged(m, mix[0]), m, '다시 와도 같다');
   }
   // 같은 초 안에 멈췄다가 이어 쓰러진 것은 틱으로 가린다
@@ -63,7 +63,7 @@ test('감추기: 바탕이 10 아래면 말하지 않고, 5 아래의 수는 nul
   const low = table(sums({ pressed: 9, opens: { play: 9, small: 4, nogl: 0 } }), TODAY).start; assert.deepEqual([low.pressed, low.over, low.opens], [null, true, { play: 9, small: null, nogl: null }]); assert.deepEqual(Object.keys(low.hidden).sort(), ['nogl', 'pressed', 'small']);
   assert.deepEqual(table(sums({ opens: { play: 8, small: 1, nogl: 0 } }), TODAY).start.opens, { play: null, small: null, nogl: null });
   // 4주가 차기 전에는 '적다'고 하지 않는다
-  assert.deepEqual([ago(TODAY, 27), ago(TODAY, 26)].map(since => { const { weeks4, over } = table(sums({ since, pressed: 3 }), TODAY).start; return [weeks4, over]; }), [[true, true], [false, null]]); assert.equal(table(sums({ since: null }), TODAY).start.over, null);
+  assert.deepEqual([ago(TODAY, 27), ago(TODAY, 26)].map(began => { const { weeks4, over } = table(sums({ began, pressed: 3 }), TODAY).start; return [weeks4, over]; }), [[true, true], [false, null]]); assert.equal(table(sums({ began: null }), TODAY).start.over, null); assert.equal(table(sums({ since: null, pressed: 0 }), TODAY).start.over, true, '열기만 하고 아무도 시작하지 않은 4주');
   // 사라진 완주는 하나라도 알린다. 저장된 쪽이 많은 것은 정상이다
   assert.deepEqual([[1, 0], [6, 5], [6, 6], [0, 3]].map(([sent, saved]) => { const { lost, sent: a, saved: b } = table(sums({ sent, saved }), TODAY).wins; return [a, b, lost]; }), [[null, null, true], [6, 5, true], [6, 6, false], [null, null, false]]);
   const rnd = mulberry32(9), num = (n: number) => Math.floor(rnd() * n);
@@ -150,7 +150,7 @@ test('두 저장소에 같은 소식을 뒤섞어 · 겹쳐 적으면 셈이 같
   const same = async (what: string) => { for (const d of [today, ago(today, 9), ago(today, -3)]) assert.deepEqual(await pg.trails(V, d), await mem.trails(V, d), `${what} ${d}`); };
   try {
     await same('빈 표'); const news: TrailRow[] = [], final = new Map<string, TrailRow>();
-    for (let i = 0; i < 260; i++) { const d = ago(today, num(34)), at = [-3, -2, -1, 0, 1, 2, 3, 4, 4, 4, 4, 7, 10, 12, 14, 15, 15][num(17)]; for (const t of walk(i, rnd, rnd() < 0.8 ? -1 : num(15), at, rnd() < 0.8)) news.push({ ...t, day: d }); }
+    for (let i = 0; i < 260; i++) { const d = ago(today, num(34)), at = [-3, -2, -1, 0, 1, 2, 3, 4, 4, 4, 4, 7, 10, 12, 14, 15, 15][num(17)]; for (const t of walk(i, rnd, rnd() < 0.8, at, rnd() < 0.8)) news.push({ ...t, day: d }); }
     // 시도 50번에 탄창 16개 · 17개 (문턱의 바로 아래와 바로 위)
     for (const n of [16, 17]) news.push({ ...row(`p${n}`, 4, 45, { rooms: [[9, 0, n], [9, 0, 0], [9, 0, 0], [9, 0, 0], [9, 45, 0]] }), day: ago(today, 8) });
     const mix = [...news, ...news.filter(() => rnd() < 0.5)].map(x => [rnd(), x] as const).sort((x, y) => x[0] - y[0]).map(x => x[1]);
@@ -160,7 +160,7 @@ test('두 저장소에 같은 소식을 뒤섞어 · 겹쳐 적으면 셈이 같
       await mem.walk(l, o); await pg.walk(l, o); await less.walk(l.filter(r => r.day !== bad), o.filter(r => r.day !== bad)); if (rnd() < 0.3) await same(`${i}번째 뒤`);
     }
     for (const t of news) final.set(t.id, final.has(t.id) ? merged(final.get(t.id)!, t) : t); // 차례대로 온 것과 끝이 같다
-    const rows = (await db.raw.query('SELECT id, day::text, version, at, far, rec, ticks, secs, falls, picks FROM trails ORDER BY id')).rows; assert.deepEqual(rows, [...final.values()].sort((a, b) => (a.id < b.id ? -1 : 1)).map(t => ({ id: t.id, day: t.day, version: t.app, at: t.at, far: t.far, rec: t.rec, ticks: t.ticks, secs: t.rooms.map(r => r[0]), falls: t.rooms.map(r => r[1]), picks: t.rooms.map(r => r[2]) })));
+    const rows = (await db.raw.query('SELECT id, day::text, version, at, first, rec, ticks, secs, falls, picks FROM trails ORDER BY id')).rows; assert.deepEqual(rows, [...final.values()].sort((a, b) => (a.id < b.id ? -1 : 1)).map(t => ({ id: t.id, day: t.day, version: t.app, at: t.at, first: t.first, rec: t.rec, ticks: t.ticks, secs: t.rooms.map(r => r[0]), falls: t.rooms.map(r => r[1]), picks: t.rooms.map(r => r[2]) })));
     for (let i = 0; i < 40; i++) { const startedAt = Date.now() - (i < 6 ? i * 12 : num(40 * 24)) * 60 * 60_000, start = { rid: `r${i}`, seed: 1, startedAt, version: '0.9.0', replayVersion: rnd() < 0.9 ? V : 2 }, res = result({ won: rnd() < 0.8 }); for (const s of [mem, pg, ...(day(startedAt) === bad ? [] : [less])]) { await s.claim(start); if (i % 7) await s.complete(`r${i}`, res, null, null); } }
     await same('완주까지');
 
@@ -176,6 +176,25 @@ test('두 저장소에 같은 소식을 뒤섞어 · 겹쳐 적으면 셈이 같
     // 오래된 줄 지우기도 같다
     for (const s of [mem, pg]) await s.sweep(ago(today, 12)); await same('지운 뒤'); assert.equal((await db.raw.query('SELECT count(*)::int AS n FROM trails WHERE day < $1', [ago(today, 12)])).rows[0].n, 0); assert.equal((await db.raw.query('SELECT count(*)::int AS n FROM runs')).rows[0].n, 40, '판 기록은 지우지 않는다');
   } finally { await pg.close(); await db.drop(); }
+});
+
+test('0번 줄의 4주는 게임을 처음 연 날부터 센다: 아무도 시작하지 않아도, 첫 자국이 늦어도 말한다. 규칙이 막 바뀌었으면 말하지 않는다', { skip: noDb }, async () => {
+  const cases: [string, TrailRow[], OpenRow[], boolean][] = [
+    ['열기만 하고 아무도 시작하지 않음', [], [{ day: ago(TODAY, 27), kind: 'play', n: 56 }], true], ['아직 4주가 안 됨', [], [{ day: ago(TODAY, 10), kind: 'play', n: 5 }], false], ['아무것도 없음', [], [], false],
+    ['첫 자국이 이틀 늦음', [row(1, 0, 0, { day: ago(TODAY, 25) })], [{ day: ago(TODAY, 27), kind: 'small', n: 1 }], true], ['연 횟수가 없어도 자국으로', [row(1, 0, 0, { day: ago(TODAY, 27) })], [], true],
+    // 옛 규칙을 두 달 쓰고 새 규칙이 나간 지 이틀 · 4주 (연 횟수에는 규칙 번호가 없다)
+    ['규칙이 바뀐 지 이틀', [row(1, 0, 0, { day: ago(TODAY, 60), v: V - 1 }), row(2, 0, 0, { day: ago(TODAY, 3), v: V - 1 }), row(3, 0, 0, { day: ago(TODAY, 2) })], [{ day: ago(TODAY, 60), kind: 'play', n: 9 }, { day: ago(TODAY, 2), kind: 'play', n: 9 }], false],
+    ['규칙이 바뀐 지 4주', [row(1, 0, 0, { day: ago(TODAY, 30), v: V - 1 }), row(3, 0, 0, { day: ago(TODAY, 20) })], [{ day: ago(TODAY, 60), kind: 'play', n: 9 }, { day: ago(TODAY, 28), kind: 'play', n: 9 }], true],
+  ];
+  for (const [what, rows, opens, want] of cases) {
+    const db = await schema(), mem = new MemoryStore(), pg = new PostgresStore(db.url);
+    try { for (const st of [mem, pg]) { await st.walk(rows, opens); const x = await st.trails(V, TODAY), t = table(x, TODAY).start; assert.deepEqual([t.weeks4, t.over], [want, want ? true : null], `${what} ${st.kind}`); } assert.deepEqual(await pg.trails(V, TODAY), await mem.trails(V, TODAY), what); } finally { await pg.close(); await db.drop(); }
+  }
+});
+
+test('7번 줄: 며칠 전에 시작을 눌러 두고 오늘 와서 깬 판은 저장됐으면 사라졌다고 하지 않는다', { skip: noDb }, async () => {
+  const db = await schema(), today = day(Date.now()), start = { rid: 'late', seed: 1, startedAt: Date.now(), version: '0.9.0', replayVersion: V };
+  try { for (const st of [new MemoryStore(), new PostgresStore(db.url)]) { await st.walk([row('a', AT.won, 0, { day: ago(today, 5) })], []); assert.equal(table(await st.trails(V, today), today).wins.lost, true); await st.claim(start); await st.complete('late', result({ won: true }), null, null); assert.equal(table(await st.trails(V, today), today).wins.lost, false, st.kind); await st.close(); } } finally { await db.drop(); }
 });
 
 test('문서에 적은 SQL 은 모두 그대로 돈다', { skip: noDb }, async () => {

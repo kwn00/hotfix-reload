@@ -1,9 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AGAIN, Guide, hides, Junk, LEARNED, RELOOT, STAY, STUCK_FALLS, type Hint } from './guide.ts';
+import { AGAIN, Guide, hides, Junk, LEARNED, past, RELOOT, STAY, STUCK_FALLS, type Hint } from './guide.ts';
 import { clear, eChest, ENEMY, enterRoom, IDLE, interactTarget, makeEnemy, mulberry32, newGame, pGun, solid, step, TICK, TILE, visible, type Enemy, type EnemyKind, type Input, type State } from '../shared/game.ts';
-import { BOSS_KINDS, ROOMS, parseRoom } from '../shared/level.ts';
+import { BOSS_KINDS, ROOMS, parseRoom, T_DOOR } from '../shared/level.ts';
+import { glassVariants, reach } from '../shared/levelcheck.ts';
 import { roomMsg, snapshot } from '../shared/protocol.ts';
+import { NO_INPUT, type TickInput } from '../shared/runner.ts';
+import { Session } from './session.ts';
 
 const dt = 1 / 30;
 const hint = (g: Guide, s: State, ev: string[] = [], level: 'full' | 'short' | 'off' = 'full') => g.update(snapshot(s), ev, dt, roomMsg(s), level);
@@ -204,6 +207,26 @@ test('보스방 앞문: 바닥의 탄창과 빈 칸이 보이면 챙기라고 �
   // 그 보스를 한 번 이기면 그 앞문에서는 그만 말한다. 그 보스방에서 막히면 다시 말한다
   const b = newGame(1), w = new Guide(); enterRoom(b, 4); hint(w, b, ['boss-down']); assert.equal(hint(w, at(3)), null); w.reset(); assert.equal(hint(w, at(8))!.id, 'stock');
   w.again(STUCK_FALLS, 'bug', roomMsg(b), [true]); w.reset(); assert.equal(hint(w, at(3))!.id, 'stock');
+});
+
+test('보스방 앞문: 문 앞에서 물리로 닿지 못하는 자리의 탄창은 챙기라고 하지 않는다 (지도를 고치면 past 도 고친다)', () => {
+  for (const r of [3, 8, 13]) {
+    const raw = parseRoom(ROOMS[r]), door = raw.tiles.indexOf(T_DOOR), at = { x: (door % raw.w) * TILE - 40, y: (Math.floor(door / raw.w) + 2) * TILE };
+    // 유리는 쏘면 깨진다: 하나라도 닿는 모양이 있으면 갈 수 있는 자리다
+    const go = glassVariants(raw).map(v => reach({ ...v.map, start: at }).points), start = glassVariants(raw).flatMap(v => [...reach(v.map).points]); let gone = 0;
+    for (const m of [...raw.mags, ...start.filter((_, i) => i % 7 === 0)]) { const can = go.some(l => [...l].some(q => Math.abs(q.x - m.x) < 26 && Math.abs(q.y - m.y) < 20)); gone += +!can; assert.equal(past(r, at, m), !can, `${r + 1}번 방 ${(m.x / TILE).toFixed(1)}칸 ${m.y}`); }
+    assert.equal(gone > 0, r === 13);
+  }
+  const s = newGame(1); enterRoom(s, 13); s.enemies = []; Object.assign(s.p, { x: 53 * TILE, y: 352 }); s.gun.slots = [8, null, null, null]; const put = (x: number, y: number) => { s.mags = [{ id: 1, x: x * TILE, y, rounds: 5 }]; };
+  put(40, 352); assert.equal(hint(new Guide(), s)!.id, 'stock'); for (const [x, y] of [[16, 352], [27, 224], [35, 224]]) { put(x, y); assert.equal(hint(new Guide(), s), null, `${x}칸`); }
+  s.gun = { ...s.gun, chamber: false, mag: null, open: true, slots: [null, null, null, null] }; assert.equal(hint(new Guide(), s)!.id, 'bare', '바닥에서 주우라고도 하지 않는다');
+});
+
+test('이어서 돌아와도 내가 뺀 빈 탄창은 챙기라고 하지 않는다: 판이 되살아나는 동안 함께 센다', () => {
+  const s = new Session(5, null), st = s.runner.state, go = (n: number, i: Partial<TickInput> = {}) => { for (let k = 0; k < n; k++) s.tick({ ...NO_INPUT, ...i }); };
+  st.enemies = []; for (let k = 0; k < 60 && !(st.gun.open && !st.gun.chamber); k++) { go(1, { fire: true }); go(12); if (st.gun.jammed) { go(1, { act: 'rack' }); go(20); } } assert.ok(st.gun.open); st.mags = []; go(1); go(1, { act: 'eject' }); go(5); assert.equal(st.mags.length, 1); assert.ok(s.junk.has(st.mags[0].id));
+  const g = new Guide(), w = new Junk(); w.reset(s.junk); assert.ok(w.has(st.mags[0].id)); g.reset(0, s.junk); assert.notEqual(hint(g, st)?.id, 'floor'); assert.equal(hint(new Guide(), { ...st, gun: { ...st.gun, slots: [null, null, null, null] } } as State)!.id, 'floor', '모르면 주우라고 한다');
+  w.reset(); assert.ok(!w.has(st.mags[0].id)); assert.ok(s.junk.has(st.mags[0].id), '베낀 것이라 서로 건드리지 않는다');
 });
 
 test('같은 방에서 두 번째 쓰러지면: 꺼진 피하는 법이 다시 켜지고, 되살아난 뒤 한 줄을 더 말한다', () => {

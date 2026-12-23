@@ -126,9 +126,10 @@ export class MemoryStore implements RunStore {
     const d = spans(today), all = [...this.steps.values()].filter(t => t.v === rules), since = all.reduce<string | null>((x, t) => (x === null || t.day < x ? t.day : x), null);
     const opens = { play: 0, small: 0, nogl: 0 }; for (const o of this.opened.values()) if (o.day >= d.month) opens[o.kind] += o.n;
     const wins = [...this.runs.values()].filter(r => r.result?.won && r.start.replayVersion === rules).map(r => day(r.start.startedAt));
+    const old = [...this.steps.values()].reduce((x, t) => (t.v < rules && t.day > x ? t.day : x), ''), began = [...this.opened.values()].map(o => o.day).filter(x => x >= old).reduce((x, y) => (x === null || y < x ? y : x), since);
     return {
-      since, opens, pressed: all.filter(t => t.far === -1 && t.day >= d.month).length, asks: asks(all.filter(t => t.far === -1 && t.day <= d.settled)),
-      sent: all.filter(t => t.at === AT.won && t.rec && t.day <= d.landed).length, saved: since === null ? 0 : wins.filter(x => x >= since && x <= d.landed).length,
+      since, began, opens, pressed: all.filter(t => t.first && t.day >= d.month).length, asks: asks(all.filter(t => t.first && t.day <= d.settled)),
+      sent: all.filter(t => t.at === AT.won && t.rec && t.day <= d.landed).length, saved: since === null ? 0 : wins.filter(x => x >= since).length,
     };
   }
   async close() {}
@@ -183,7 +184,7 @@ const MIGRATE = [
   version        text       NOT NULL,
   replay_version integer    NOT NULL,
   at             smallint   NOT NULL,
-  far            smallint   NOT NULL,
+  first          boolean    NOT NULL,
   rec            boolean    NOT NULL,
   ticks          integer    NOT NULL,
   secs           smallint[] NOT NULL,
@@ -205,23 +206,26 @@ const FILM = `SELECT r.seed, r.record_ms, r.log_gz FROM runs r LEFT JOIN players
  * trail.ts 의 merged 와 같은 규칙: 배포가 겹쳐 꺼지는 서버가 옛 소식을 나중에 적어도 새것을 덮지 않는다.
  * 번호 차례로 넣는다: 두 서버가 같은 판들을 서로 다른 차례로 붙들고 기다리다 멎지 않게 (OPENED 도 언제나 이 뒤에, 날짜 · 화면 차례로)
  */
-const WALK = `INSERT INTO trails AS t (id, day, version, replay_version, at, far, rec, ticks, secs, falls, picks)
-  SELECT id, day, app, v, at, far, rec, ticks, secs, falls, picks FROM jsonb_to_recordset($1::jsonb)
-    AS x(id text, day date, app text, v integer, at smallint, far smallint, rec boolean, ticks integer, secs smallint[], falls smallint[], picks smallint[]) ORDER BY id
+const WALK = `INSERT INTO trails AS t (id, day, version, replay_version, at, first, rec, ticks, secs, falls, picks)
+  SELECT id, day, app, v, at, first, rec, ticks, secs, falls, picks FROM jsonb_to_recordset($1::jsonb)
+    AS x(id text, day date, app text, v integer, at smallint, first boolean, rec boolean, ticks integer, secs smallint[], falls smallint[], picks smallint[]) ORDER BY id
   ON CONFLICT (id) DO UPDATE SET rec = excluded.rec, at = excluded.at, ticks = excluded.ticks, secs = excluded.secs, falls = excluded.falls, picks = excluded.picks
   WHERE (excluded.at, excluded.ticks) > (t.at, t.ticks)`;
 const OPENED = `INSERT INTO opens AS o (day, kind, n) SELECT day, kind, n FROM jsonb_to_recordset($1::jsonb) AS x(day date, kind text, n integer) ORDER BY day, kind
   ON CONFLICT (day, kind) DO UPDATE SET n = o.n + excluded.n`;
 /** trail.ts 의 asks 와 같은 셈: 줄마다 바탕과 그런 판 */
-const ASKS = `WITH t AS (SELECT at, coalesce(falls[at + 1], 0) AS here, falls, picks FROM trails WHERE replay_version = $1 AND far = -1 AND day <= $2::date),
+const ASKS = `WITH t AS (SELECT at, coalesce(falls[at + 1], 0) AS here, falls, picks FROM trails WHERE replay_version = $1 AND first AND day <= $2::date),
   s AS (SELECT at, here, at BETWEEN 2 AND 4 AND here >= 3 AS stuck, CASE WHEN at BETWEEN 2 AND 4 AND here >= 3 THEN (SELECT sum(x) FROM unnest(picks) x) * 100 < 34 * ((SELECT sum(x) FROM unnest(falls) x) + cardinality(falls)) END AS bare FROM t)
   SELECT ARRAY[count(*), count(*) FILTER (WHERE at < 0), count(*) FILTER (WHERE at >= 0), count(*) FILTER (WHERE at IN (0, 1) AND here < 3), count(*) FILTER (WHERE at >= 2), count(*) FILTER (WHERE stuck),
     count(*) FILTER (WHERE stuck), count(*) FILTER (WHERE bare), count(*) FILTER (WHERE at >= 2), count(*) FILTER (WHERE at BETWEEN 2 AND ${AT.won - 1} AND here < 3),
     count(*) FILTER (WHERE at >= 10), count(*) FILTER (WHERE at BETWEEN 10 AND ${AT.won - 1} AND here >= 3)]::int[] AS n FROM s`;
-/** saved: 센 날부터 이틀 전까지 시작해 저장된 완주 */
-const AROUND = `WITH t AS (SELECT day, at, far, rec FROM trails WHERE replay_version = $1), f AS (SELECT min(day) AS day FROM t)
-  SELECT (SELECT day::text FROM f) AS since, (SELECT count(*)::int FROM t WHERE far = -1 AND day >= $2::date) AS pressed, (SELECT count(*)::int FROM t WHERE at = ${AT.won} AND rec AND day <= $3::date) AS sent,
-    (SELECT count(*)::int FROM runs, f WHERE won AND replay_version = $1 AND (started_at AT TIME ZONE 'Asia/Seoul')::date BETWEEN f.day AND $3::date) AS saved`;
+/**
+ * saved: 세기 시작한 날부터 시작해 저장된 완주. 최근 것도 센다: 시작을 누른 날과 정말 시작한 날이 달라(며칠 뒤에 와서 깸 · 자정을 걸침) 잘 저장된 완주가 이틀 동안 사라진 것처럼 보이지 않게.
+ * began: 0번 줄의 4주를 세는 첫날. 첫 자국이 아니라 게임을 처음 연 날부터 센다: 아무도 시작을 누르지 않으면 자국이 없다. 옛 규칙의 때에 연 것은 뺀다 (opens 에는 규칙 번호가 없다)
+ */
+const AROUND = `WITH t AS (SELECT day, at, first, rec FROM trails WHERE replay_version = $1), f AS (SELECT min(day) AS day FROM t)
+  SELECT (SELECT day::text FROM f) AS since, least((SELECT day FROM f), (SELECT min(day) FROM opens WHERE day >= coalesce((SELECT max(day) FROM trails WHERE replay_version < $1), '-infinity')))::text AS began, (SELECT count(*)::int FROM t WHERE first AND day >= $2::date) AS pressed, (SELECT count(*)::int FROM t WHERE at = ${AT.won} AND rec AND day <= $3::date) AS sent,
+    (SELECT count(*)::int FROM runs, f WHERE won AND replay_version = $1 AND (started_at AT TIME ZONE 'Asia/Seoul')::date >= f.day) AS saved`;
 
 export class PostgresStore implements RunStore {
   readonly kind = 'postgres';

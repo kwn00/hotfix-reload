@@ -45,22 +45,29 @@ type Line = Pick<Hint, 'text' | 'keys'>;
 /**
  * 되살아난 뒤의 한 줄: 나를 쓰러뜨린 적(보스방에서는 그 보스)을 상대하는 법.
  * 그대로 따라 하는 흉내가 그러지 않는 것보다 덜 맞는 말만 적는다: 고치면 guide.test.ts 의 흉내도 함께 고친다.
+ * 안내의 '~해요'는 나에게 시키는 말로 읽힌다: 적의 버릇은 누가 하는지 드러나게 적는다 ('세 발을 잇달아 쏴요'는 세 발을 쏘라는 말이 된다)
  * 재 보고 버린 말: 모놀리스 앞에서 '숨어 있다가 통풍구가 열리면'(내가 보이지 않으면 겨누지 않아 영영 열리지 않는다) · '뛰어요'(서 있는 것보다 더 맞는다)
  */
 export const AGAIN: Record<EnemyKind, Line> = {
   bug: { text: '붉은 선이 하얗게 깜빡이면 뛰어요', keys: ['W'] },
-  npe: { text: '세 발을 잇달아 쏴요. 하얗게 깜빡이면 뛰어요', keys: ['W'] },
-  conflict: { text: '넓게 쏘지만 멀리는 못 쏴요. 떨어져서 싸워요', keys: [] },
-  debt: { text: '천천히 겨눠요. 기다렸다가 하얗게 깜빡이면 뛰어요', keys: ['W'] },
+  npe: { text: '세 발이 잇달아 날아와요. 하얗게 깜빡이면 뛰어요', keys: ['W'] },
+  conflict: { text: '적이 넓게 쏘지만 멀리는 못 쏴요. 떨어져서 싸워요', keys: [] },
+  debt: { text: '적이 천천히 겨눠요. 기다렸다가 하얗게 깜빡이면 뛰어요', keys: ['W'] },
   legacy: { text: '앞은 튕겨요. 바짝 다가가서 제압해요', keys: ['V'] },
-  qa: { text: '오래 겨눠요. 기다렸다가 하얗게 깜빡이면 뛰어요', keys: ['W'] },
-  drone: { text: '두 발을 잇달아 쏴요. 하얗게 깜빡이면 뛰어요', keys: ['W'] },
-  merge: { text: '아주 멀리서는 못 쏴요. 계속 물러나면서 쏴요', keys: [] },
+  qa: { text: '적이 오래 겨눠요. 기다렸다가 하얗게 깜빡이면 뛰어요', keys: ['W'] },
+  drone: { text: '두 발이 잇달아 날아와요. 하얗게 깜빡이면 뛰어요', keys: ['W'] },
+  merge: { text: '보스는 아주 멀리까지는 못 쏴요. 계속 물러나면서 쏴요', keys: [] },
   monolith: { text: '멀리서 숙이면 안 맞아요. 탄이 지나가면 일어나 쏴요', keys: ['S'] },
-  monday: { text: '세 발을 잇달아 쏴요. 하얗게 깜빡이면 뛰어요', keys: ['W'] },
+  monday: { text: '세 발이 잇달아 날아와요. 하얗게 깜빡이면 뛰어요', keys: ['W'] },
 };
 /** 보스방에서 두 번째로 되살아났을 때. '가까운 것부터': 보스 곁의 탄창까지 모두 모으고 싸우는 흉내는 오히려 더 쓰러졌다 */
 export const RELOOT: Line = { text: '노란 탄창이 다시 놓였어요. 가까운 것부터 주워요', keys: ['E'] };
+/**
+ * 14번 방에서 이제 갈 수 없는 자리의 탄창인가: 31번 칸의 두 칸 책상을 넘거나 발판에서 내려오면 왼쪽과 발판 위로 돌아가지 못한다.
+ * 4 · 9번 방은 문에서 모든 자리에 닿는다. 지도를 고치면 guide.test.ts 가 물리로 견줘 알려 준다
+ */
+export const past = (room: number, p: { x: number; y: number }, m: { x: number; y: number }) =>
+  room === 13 && (p.x > 38 * TILE || (p.x > 32 * TILE && p.y > 8 * TILE)) && (m.x < 32 * TILE || m.y < 8 * TILE);
 /** 겨눠지는 사이사이에 끼어들지 않는 말: 피하는 법이 잠깐 비어도 이것으로 바꾸지 않는다 (싸우는 동안 두 말이 번갈아 깜빡인다) */
 const PATIENT = new Set(['again', 'stock', 'bare']);
 const ofGun = (h: Hint) => !(h.id in RANK), rank = (h: Hint) => RANK[h.id] ?? (h.tone === 'info' ? 0 : 4);
@@ -117,7 +124,8 @@ export function jumpTime(r: Map2 | null, p: { x: number; y: number }, slow = fal
 /** 바닥의 탄창 가운데 '방금 내가 뺀 빈 탄창'을 가려낸다: 슬라이드가 뒤로 멈춘 채 뺀 것은 비었다 (눈에 보이는 것만으로 안다) */
 export class Junk {
   private ids = new Set<number>(); private magIn = true; private open = false; private empty = false; private seen = new Set<number>();
-  reset() { this.ids.clear(); this.seen.clear(); this.magIn = true; this.open = this.empty = false; }
+  /** from: 이어서 돌아온 방에서 이미 가려낸 것 (Session 이 되살리는 동안 함께 센다) */
+  reset(from?: Junk) { this.ids = new Set(from?.ids); this.seen = new Set(from?.seen); this.magIn = from?.magIn ?? true; this.open = from?.open ?? false; this.empty = from?.empty ?? false; }
   frame(s: Pick<SnapMsg, 'gun' | 'mags' | 'p'>) {
     const g = s.gun; if (g.magIn && !this.magIn) this.empty = false; // 새로 꽂았다: 당겨 보기 전에는 모른다
     if (g.magIn && g.open && !this.open) this.empty = true;
@@ -156,10 +164,10 @@ export class Guide {
    * 배운 것은 그대로지만, 막힌 방이면 피하는 법을 0 으로 되돌린다: 탄이 세 번 빗나간 것은 배운 것이 아니었다.
    * 화면이 저장하는 done 을 고치므로 다음 방과 다음 판까지 이어지고, 다시 세 번 해내면 꺼진다 (그 방에서만 끝까지 켜 두는 것도 재 봤지만 덜 쓰러지지 않았다)
    */
-  reset(falls = 0) {
+  reset(falls = 0, junk?: Junk) {
     this.fell = falls >= STUCK_FALLS; if (this.fell) for (const id of RELEARN) this.done[id] = 0;
     this.note = null; this.need = null; this.sure = this.freshMag = this.swap = this.tried = false; this.stuck = 0; this.armor = ''; this.shot = this.hurt = 0;
-    this.last = null; this.age = this.off = this.calm = 0; this.fresh = false; this.junk.reset();
+    this.last = null; this.age = this.off = this.calm = 0; this.fresh = false; this.junk.reset(junk);
   }
   /**
    * 되살아났다: 두 번째부터 한 줄을 더 말한다. by = 나를 쓰러뜨린 적(모르면 null) · slots = 허리의 칸.
@@ -264,10 +272,10 @@ export class Guide {
 
   /**
    * 보스방 앞문에서 탄창을 챙기라고 할 때인가. 보스방에서는 되돌아올 수 없고, 쓰러져도 총은 들어올 때의 것으로 돌아간다.
-   * 화면에 보이는 것(바닥의 탄창 · 빈 칸)만 본다: 탄이 넉넉해도 모자라도 똑같이 뜬다. 방금 내가 뺀 빈 탄창은 세지 않는다
+   * 화면에 보이는 것(바닥의 탄창 · 빈 칸)만 본다: 탄이 넉넉해도 모자라도 똑같이 뜬다. 방금 내가 뺀 빈 탄창과 이제 갈 수 없는 자리의 것은 세지 않는다
    */
   private stock(s: SnapMsg, room: RoomMsg): boolean {
-    return !!ROOMS[room.room + 1]?.boss && !this.known(`stock${room.room + 1}`) && s.gun.slots.some(v => !v) && s.mags.some(m => !this.junk.has(m.id))
+    return !!ROOMS[room.room + 1]?.boss && !this.known(`stock${room.room + 1}`) && s.gun.slots.some(v => !v) && s.mags.some(m => !this.junk.has(m.id) && !past(room.room, s.p, m))
       && (atDoor(room, s.p) || (!s.enemies.length && this.calm > 2.5));
   }
 
@@ -327,7 +335,7 @@ export class Guide {
       if (g.grip) return h('insert', '쥔 탄창을 총에 꽂아요', ['F']);
       const have = g.slots.flatMap((v, i) => (v ? [String(i + 1)] : []));
       if (have.length) return h('grab', '새 탄창을 손에 쥐어요', have.slice(0, 2));
-      if (s.mags.some(m => !this.junk.has(m.id))) return h('floor', '탄창이 없어요. 바닥에서 주워요', ['E']);
+      if (s.mags.some(m => !this.junk.has(m.id) && !past(s.room, s.p, m))) return h('floor', '탄창이 없어요. 바닥에서 주워요', ['E']);
       // 주울 것도 없다: 할 수 있는 것만 말한다 (보스와 드론은 붙잡히지 않는다). 급하지 않은 말이라 피하는 법이 먼저다
       if (s.enemies.some(e => !ENEMY[e.kind].boss && !ENEMY[e.kind].flying)) return h('bare', s.boss ? '탄창이 없어요. 졸개는 붙어서 제압할 수 있어요' : '탄창이 없어요. 붙어서 제압할 수 있어요', ['V'], 'info');
       return s.boss ? h('bare', '탄창이 없어요. 쓰러지면 바닥의 탄창이 다시 놓여요', [], 'info') : h('bare', '탄창이 없어요. 문은 열려 있어요', room ? [doorSide(room, s.p.x)] : [], 'info');

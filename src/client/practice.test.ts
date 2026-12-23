@@ -77,3 +77,13 @@ test('마지막 단계: 문까지 가는 동안 탄창 줍는 법을 작은 글�
   const n = s.gun.slots.filter(v => v !== null).length; run(p, 1, { interact: true }); assert.equal(s.gun.slots.filter(v => v !== null).length, n + 1); assert.equal(s.mags.length, 0); assert.equal(p.step.id, 'door');
   s.p.x = 30.2 * 32; run(p, 1); assert.match(p.view.sub, /W 로 뛰어넘어요/); s.p.x = 32.6 * 32; run(p, 1); assert.deepEqual(p.view.keys, ['E'], '문 앞에서는 문을 여는 법');
 });
+
+test('마지막 단계: 방금 내가 뺀 빈 탄창은 치우고, 앞길에 주울 탄창이 하나는 있다 (다 빗맞힌 사람에게도)', () => {
+  for (const kill of [true, false]) for (const miss of [true, false]) {
+    const p = toDodge(kill); dodge(p, 9); const s = p.runner.state; assert.ok(s.mags.some(m => m.rounds === 0), '뺀 것이 발밑에 있다');
+    for (let k = 0; k < 600 && p.step.id === 'again'; k++) p.tick({ ...NO_INPUT, fire: k % 12 === 0, aim: miss ? -1.3 : s.enemies[0]?.x < s.p.x ? Math.PI : 0 });
+    assert.equal(p.step.id, 'door'); assert.ok(s.mags.every(m => m.rounds > 0)); let got = false, says = 0;
+    for (let k = 0; k < 400 && !got; k++) { const m = s.mags.some(m => Math.abs(m.x - s.p.x) < 20 && Math.abs(m.y - s.p.y) < 24); if (m) says += +/노란 탄창도 E 로/.test(p.view.sub); p.tick({ ...NO_INPUT, mx: 1, jump: /뛰어넘어요/.test(p.view.sub), interact: m }); got = p.events.includes('pickup'); }
+    assert.ok(got && says, `${kill} ${miss}`); assert.ok(s.gun.slots.every(v => v !== 0), '빈 탄창을 줍지 않았다');
+  }
+});

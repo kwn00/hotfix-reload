@@ -63,7 +63,7 @@ function half(port: number, path: string, body: unknown, head: Record<string, st
 }
 test('이름 없이 세기: 모으는 동안 DB 를 건드리지 않고, 끄는 신호를 받으면 하던 완주 확인을 마치고 그사이에 온 것까지 적고 끝난다', { timeout: 30_000, skip: noDb }, async () => {
   const db = await schema(), s = await spawnServer({ DATABASE_URL: db.url, SESSION_SECRET: 'lab' }), c = caller(s.port), W = win(202), { rid, token } = signedToken('lab', W.seed, '0.9.0'), rows = async (q: string) => (await db.raw.query(q)).rows;
-  const trail = (id: string, at: number) => ({ id: id.repeat(16), v: 3, app: '0.9.0', far: -1, rec: true, at, ticks: at * 9, rooms: Array(at + 1).fill([5, 1, 2]) });
+  const trail = (id: string, at: number) => ({ id: id.repeat(16), v: 3, app: '0.9.0', first: true, rec: true, at, ticks: at * 9, rooms: Array(at + 1).fill([5, 1, 2]) });
   try {
     // 답은 언제나 같고, 아는 말만 센다. Render 의 점검(on 없음)과 추적 거부는 세지 않는다
     const plain = (await c.call('GET', '/healthz')).text; for (const q of ['?on=play', '?on=play', '?on=small', '?on=nogl', '?on=', '?on=x', '?on=PLAY', '?off=play', '?on=toString']) { const r = await c.call('GET', `/healthz${q}`); assert.deepEqual([r.status, r.text], [200, plain]); }
@@ -73,7 +73,7 @@ test('이름 없이 세기: 모으는 동안 DB 를 건드리지 않고, 끄는 
     const late = half(s.port, '/api/run/trail', trail('b', 1)), fin = half(s.port, '/api/run/finish', { log: W.log }, { 'X-Run-Token': token }); await new Promise(r => setTimeout(r, 50)); await c.call('GET', '/healthz');
     const end = s.term(); await new Promise(r => setTimeout(r, 200)); const [l, f] = await Promise.all([late.end(), fin.end()]); assert.equal(l.status, 204); const b = JSON.parse(f.text); assert.deepEqual([f.status, b.saved, b.record], [200, true, W.result.record], '하던 확인을 끊지 않는다');
     const { code, ms } = await end; assert.equal(code, 0); assert.ok(ms < 10_000, `${ms}ms`);
-    assert.deepEqual(await rows('SELECT left(id, 1) AS id, at, far, rec, secs, falls, picks FROM trails ORDER BY id'), [{ id: 'a', at: 3, far: -1, rec: true, secs: [5, 5, 5, 5], falls: [1, 1, 1, 1], picks: [2, 2, 2, 2] }, { id: 'b', at: 1, far: -1, rec: true, secs: [5, 5], falls: [1, 1], picks: [2, 2] }]);
+    assert.deepEqual(await rows('SELECT left(id, 1) AS id, at, first, rec, secs, falls, picks FROM trails ORDER BY id'), [{ id: 'a', at: 3, first: true, rec: true, secs: [5, 5, 5, 5], falls: [1, 1, 1, 1], picks: [2, 2, 2, 2] }, { id: 'b', at: 1, first: true, rec: true, secs: [5, 5], falls: [1, 1], picks: [2, 2] }]);
     assert.deepEqual(await rows('SELECT kind, n FROM opens ORDER BY kind'), [{ kind: 'nogl', n: 1 }, { kind: 'play', n: 2 }, { kind: 'small', n: 31 }]); assert.deepEqual(await rows(`SELECT won FROM runs WHERE rid = '${rid}'`), [{ won: true }]); assert.equal(s.errors(), '');
   } finally { await s.stop(); await db.drop(); }
 });
