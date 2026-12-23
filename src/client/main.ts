@@ -119,7 +119,7 @@ const title = new Title({
   count: () => openCount(),
 });
 document.body.append(title.root); title.setCount(counting());
-onCount(() => { if (run && counting() !== 'on') run.mark = null; title.setCount(counting()); }); // 하던 판의 번호도 지운다: 다시 켜도 이 판은 세지 않는다
+onCount(() => { const c = counting(); if (run && c !== 'on') run.mark = null; title.setCount(c); document.querySelectorAll<HTMLElement>('.opens').forEach(e => show(e, c === 'on' && !!e.textContent)); }); // 하던 판의 번호도 지운다: 다시 켜도 이 판은 세지 않는다
 const titleState = (): TitleState => ({
   saved: saved(), pending: sending() || leaving() ? 'sending' : pendings().length ? 'waiting' : 'no', news: hasNews(), replay: !!get(K.story) && PROLOGUE.length > 0
 });

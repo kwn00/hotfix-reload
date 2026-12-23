@@ -63,11 +63,12 @@ export const AGAIN: Record<EnemyKind, Line> = {
 /** 보스방에서 두 번째로 되살아났을 때. '가까운 것부터': 보스 곁의 탄창까지 모두 모으고 싸우는 흉내는 오히려 더 쓰러졌다 */
 export const RELOOT: Line = { text: '노란 탄창이 다시 놓였어요. 가까운 것부터 주워요', keys: ['E'] };
 /**
- * 14번 방에서 이제 갈 수 없는 자리의 탄창인가: 31번 칸의 두 칸 책상을 넘거나 발판에서 내려오면 왼쪽과 발판 위로 돌아가지 못한다.
- * 4 · 9번 방은 문에서 모든 자리에 닿는다. 지도를 고치면 guide.test.ts 가 물리로 견줘 알려 준다
+ * 이제 갈 수 없는 자리의 탄창인가: 6번 방은 발판에서 오른쪽 바닥으로, 14번 방은 발판에서 내려오거나 31번 칸의 두 칸 책상을 넘으면 왼쪽과 발판 위로 돌아가지 못한다.
+ * 나머지 방은 어디서나 모든 자리에 닿는다. 지도를 고치면 guide.test.ts 가 물리로 견줘 알려 준다
  */
 export const past = (room: number, p: { x: number; y: number }, m: { x: number; y: number }) =>
-  room === 13 && (p.x > 38 * TILE || (p.x > 32 * TILE && p.y > 8 * TILE)) && (m.x < 32 * TILE || m.y < 8 * TILE);
+  room === 5 ? p.x > 27.3 * TILE && p.y > 8 * TILE && (m.x < 27.3 * TILE || m.y < 8 * TILE)
+    : room === 13 && (p.x > 38 * TILE || (p.x > 32 * TILE && p.y > 8 * TILE)) && (m.x < 32 * TILE || m.y < 8 * TILE);
 /** 겨눠지는 사이사이에 끼어들지 않는 말: 피하는 법이 잠깐 비어도 이것으로 바꾸지 않는다 (싸우는 동안 두 말이 번갈아 깜빡인다) */
 const PATIENT = new Set(['again', 'stock', 'bare']);
 const ofGun = (h: Hint) => !(h.id in RANK), rank = (h: Hint) => RANK[h.id] ?? (h.tone === 'info' ? 0 : 4);

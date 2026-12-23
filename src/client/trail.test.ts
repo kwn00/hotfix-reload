@@ -116,6 +116,10 @@ test('끝까지 깬 자국은 닿을 때까지 적어 둔다: 닿지 않은 채 
   T = await open(true); T.resend(null); assert.deepEqual(sent.map(r => r.t), [kept]); await sent[0].answer(204); assert.ok(!box.has('hr-count-won')); T.resend(null); assert.equal(sent.length, 1);
   // 그사이에 새 판을 하고 있었으면 둘 다 간다. 모양이 틀린 것은 버린다
   T = await open(); T.trace(win(T)); await sent[0].fail(); T = await open(true); const v = readSaved(JSON.stringify(walk(start(T), 9).save()), Date.now())!; T.resend(v); assert.deepEqual(ats(), [AT.won]); await sent[0].answer(204); assert.deepEqual(ats(), [AT.won, 0]);
+  // 우리 서버가 받았거나(204) 다시 보내도 같을 거절일 때만 지운다. 앞단이 대신 답한 것과 0.8 로 되돌린 서버의 404 에는 남긴다
+  for (const [status, type, keep] of [[200, 'text/html', true], [403, 'text/html', true], [408, 'text/plain', true], [404, 'text/html', true], [404, 'application/json', true], [429, 'application/json', true], [502, 'text/html', true], [400, 'application/json', false], [403, 'application/json', false]] as const) {
+    T = await open(); T.trace(win(T)); await sent[0].answer(status, type); assert.equal(box.has('hr-count-won'), keep, `${status} ${type}`); T = await open(true); T.resend(null); assert.equal(sent.length, +keep);
+  }
   box.set('hr-count-won', '{"id":1}'); T = await open(true); T.resend(null); assert.equal(sent.length, 0); assert.ok(!box.has('hr-count-won'));
   T = await open(); T.trace(win(T)); await sent[0].fail(); T.setCounting(false); assert.ok(!box.has('hr-count-won')); T.setCounting(true); T.resend(null); assert.equal(sent.length, 1);
 });

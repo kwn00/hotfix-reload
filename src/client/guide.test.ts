@@ -209,17 +209,25 @@ test('보스방 앞문: 바닥의 탄창과 빈 칸이 보이면 챙기라고 �
   w.again(STUCK_FALLS, 'bug', roomMsg(b), [true]); w.reset(); assert.equal(hint(w, at(3))!.id, 'stock');
 });
 
-test('보스방 앞문: 문 앞에서 물리로 닿지 못하는 자리의 탄창은 챙기라고 하지 않는다 (지도를 고치면 past 도 고친다)', () => {
-  for (const r of [3, 8, 13]) {
-    const raw = parseRoom(ROOMS[r]), door = raw.tiles.indexOf(T_DOOR), at = { x: (door % raw.w) * TILE - 40, y: (Math.floor(door / raw.w) + 2) * TILE };
-    // 유리는 쏘면 깨진다: 하나라도 닿는 모양이 있으면 갈 수 있는 자리다
-    const go = glassVariants(raw).map(v => reach({ ...v.map, start: at }).points), start = glassVariants(raw).flatMap(v => [...reach(v.map).points]); let gone = 0;
-    for (const m of [...raw.mags, ...start.filter((_, i) => i % 7 === 0)]) { const can = go.some(l => [...l].some(q => Math.abs(q.x - m.x) < 26 && Math.abs(q.y - m.y) < 20)); gone += +!can; assert.equal(past(r, at, m), !can, `${r + 1}번 방 ${(m.x / TILE).toFixed(1)}칸 ${m.y}`); }
-    assert.equal(gone > 0, r === 13);
-  }
+test('갈 수 없는 자리의 탄창은 주우라고도 챙기라고도 하지 않는다: 방마다 자리에서 자리로 물리로 갈 수 있는지와 past 가 같다 (지도를 고치면 past 도 고친다)', () => {
+  const lost: number[] = [];
+  ROOMS.forEach((def, r) => {
+    const maps = glassVariants(parseRoom(def)).map(v => v.map), cell = new Map<string, { x: number; y: number }>(); // 유리는 쏘면 깨진다: 하나라도 닿는 모양이 있으면 갈 수 있는 자리다
+    for (const q of maps.slice(0, 2).flatMap(m => reach(m).points)) { const k = `${Math.floor(q.x / 160)} ${Math.round(q.y)}`; if (!cell.has(k)) cell.set(k, q); }
+    const spots = [...cell.values()], door = maps[0].tiles.indexOf(T_DOOR), from = [{ x: (door % maps[0].w) * TILE - 40, y: (Math.floor(door / maps[0].w) + 2) * TILE }, ...spots]; let n = 0, all: boolean = false;
+    for (const [i, p] of from.entries()) {
+      // 문에서 모든 자리에 닿으면 어디서나 닿는다 (모든 자리에서 문까지 갈 수 있는 것은 level.test.ts 가 본다)
+      const go: { x: number; y: number }[][] = all ? [] : maps.slice(0, 2).map(m => reach({ ...m, start: p }).points);
+      for (const m of [...maps[0].mags, ...spots]) { const can: boolean = all || go.some(l => l.some(q => Math.abs(q.x - m.x) < 26 && Math.abs(q.y - m.y) < 20)); if (!can) n++; assert.equal(past(r, p, m), !can, `${r + 1}번 방 ${(p.x / TILE).toFixed(1)}칸 ${Math.round(p.y)} → ${(m.x / TILE).toFixed(1)}칸 ${Math.round(m.y)}`); }
+      if (!i) all = !n;
+    }
+    if (n) lost.push(r + 1);
+  });
+  assert.deepEqual(lost, [6, 14]);
   const s = newGame(1); enterRoom(s, 13); s.enemies = []; Object.assign(s.p, { x: 53 * TILE, y: 352 }); s.gun.slots = [8, null, null, null]; const put = (x: number, y: number) => { s.mags = [{ id: 1, x: x * TILE, y, rounds: 5 }]; };
   put(40, 352); assert.equal(hint(new Guide(), s)!.id, 'stock'); for (const [x, y] of [[16, 352], [27, 224], [35, 224]]) { put(x, y); assert.equal(hint(new Guide(), s), null, `${x}칸`); }
   s.gun = { ...s.gun, chamber: false, mag: null, open: true, slots: [null, null, null, null] }; assert.equal(hint(new Guide(), s)!.id, 'bare', '바닥에서 주우라고도 하지 않는다');
+  const t = broke(stand(5, 42)); t.mags = [{ id: 1, x: 24.5 * TILE, y: 352, rounds: 5 }]; assert.equal(hint(new Guide(), t)!.id, 'bare'); t.mags[0].x = 40 * TILE; assert.equal(hint(new Guide(), t)!.id, 'floor');
 });
 
 test('이어서 돌아와도 내가 뺀 빈 탄창은 챙기라고 하지 않는다: 판이 되살아나는 동안 함께 센다', () => {

@@ -33,7 +33,8 @@ test('새 소식은 규칙(5줄 이하, 한 줄 70자 이하, 최신이 위, 버
 test('현재 버전의 GitHub 릴리즈 본문이 있고 첫 줄이 버전 제목이다', () => {
   const file = new URL(`docs/releases/${APP_VERSION}.md`, root);
   assert.ok(existsSync(file), `docs/releases/${APP_VERSION}.md 를 만드세요`);
-  assert.equal(readFileSync(file, 'utf8').split('\n')[0], `# v${APP_VERSION}`);
+  const body = readFileSync(file, 'utf8'); assert.equal(body.split('\n')[0], `# v${APP_VERSION}`);
+  for (const s of body.split(/^## /m).slice(1)) assert.ok(s.split('\n').slice(1).join('').trim(), `제목만 있고 비어 있는 절: ${s.split('\n')[0]}`);
 });
 
 test('릴리즈노트와 새 소식에 "확인하지 못한 것"을 적지 않는다', () => {

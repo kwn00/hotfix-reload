@@ -80,8 +80,11 @@ function leave(t: Trail, leaving = false) {
 function push(leaving = false) {
   if (!last || !owed || gone || nav.webdriver || counting() !== 'on' || (flying.size && !leaving)) return; // 떠날 때는 다음이 없으니 바로 보낸다. 자동으로 움직이는 브라우저는 세지 않는다
   const t = last, ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 75_000); owed = false; flying.add(ctl);
-  // keepalive: 페이지가 없어져도 보내던 것을 마친다. 토큰 · 열쇠의 머리글은 붙이지 않는다. 바빴거나(429 · 5xx · 앞단의 404) 닿지 않은 것만 다음에 다시 보낸다
+  // keepalive: 페이지가 없어져도 보내던 것을 마친다. 토큰 · 열쇠의 머리글은 붙이지 않는다. 닿았다고 보는 것은 204 와, 다시 보내도 같을 우리 서버의 거절(JSON 인 4xx)뿐이다: 바쁘거나 닿지 않았거나 앞단이 대신 답한 것은 다음에 다시 보낸다
   const done = (ok: boolean) => { clearTimeout(timer); flying.delete(ctl); if (ok && t.at === AT.won && getJson<Trail | null>(K.wonTrail, null, x => !!x)?.id === t.id) set(K.wonTrail, null); if (last === t) owed ||= !ok; else push(); };
   fetch('/api/run/trail', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(t), signal: ctl.signal })
-    .then(r => { if (r.status === 204) alive(); if (r.status === 404 && (r.headers.get('content-type') ?? '').includes('json')) gone = true; done(r.ok || gone || (r.status < 500 && r.status !== 429 && r.status !== 404)); }, () => done(false));
+    .then(r => {
+      const c = r.status, ours = (r.headers.get('content-type') ?? '').includes('json'); if (c === 204) alive(); if (c === 404 && ours) gone = true;
+      done(c === 204 || (ours && c >= 400 && c < 500 && c !== 404 && c !== 408 && c !== 429));
+    }, () => done(false));
 }
