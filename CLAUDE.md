@@ -1,7 +1,7 @@
 # 핫픽스 리로드 — 작업 규칙
 
 Friday Deploy 세계관의 직접 장전 사이드뷰 액션 웹 게임이다 (화면은 three.js 2.5D). 혼자 하는 게임이고, 게임은 브라우저에서 돈다.
-서버 한 프로세스가 화면 파일과 판 시작 · 점수 검증 · 복구 순위 · 다시 보기 API 를 서빙한다 (Render 무료 플랜).
+서버 한 프로세스가 화면 파일과 판 시작 · 점수 검증 · 복구 순위 · 다시 보기 · 이름 없이 세기 API 를 서빙한다 (Render 무료 플랜).
 자세한 소개는 `README.md`.
 
 ## 브랜치와 배포 (가장 중요)
@@ -42,6 +42,12 @@ Friday Deploy 세계관의 직접 장전 사이드뷰 액션 웹 게임이다 (�
   이름은 브라우저에 먼저 적고 완주가 저장된 뒤에만 보낸다. 서버에 이미 닿은 이름을 저절로 다시 보내지 않는다 (가린 이름이 되살아난다). 가짜 줄(봇 · 등장인물 · 목표 시간)은 넣지 않는다.
   순위 창은 처음 온 사람도 연다: 결말을 짐작하게 하는 말을 쓰지 않는다 (시험이 본다).
 - **다시 보기는 보기만 한다**: 정한 것과 까닭은 `docs/design/replay-0.8.md`. 하던 판 · 도감 · 배운 것 · 최고 기록 · 올릴 기록을 바꾸지 않는다 (읽는 것은 방마다 견줄 내 방 시간 `hr-best-splits` 뿐). 되살린 결과가 적힌 기록과 다르면 틀지 않는다. 기록에 없는 것(마우스 자리)은 그리지 않는다.
+- **이름 없이 세기는 어림으로만 쓴다**: 정한 것과 까닭은 `docs/design/trail-0.9.md`. 판마다 한 줄(어디까지 갔는지 · 방마다 걸린 시간 · 쓰러진 횟수 · 주운 탄창 수)을 화면이 보내고, 서버가 모았다가 `trails` 에 적는다 (올 때마다 적으면 Neon 이 잠들지 못해 순위까지 멈춘다).
+  - 번호는 화면이 판마다 새로 뽑는다. `runs` · `players` · 판 토큰 · 열쇠와 잇지 않는다: 토큰 · 열쇠로 번호를 만들거나 그 머리글을 붙이지 않고, 받은 글을 로그에 남기지 않는다.
+  - 화면이 보낸 값이라 기록 · 순위 · 게임 화면에 넣지 않는다. `GET /api/trails` 와 README 의 SQL 로만 읽고, 뜻은 문서의 '읽는 법'대로 본다 (숫자를 본 뒤에 고치지 않는다). 적은 수는 감춘다.
+  - **보내는 것을 하나라도 늘리면** `src/shared/trail.ts` · 결정 문서 · 창의 글(`story/data-text.ts` 의 `COUNT` 와 `story-0.6.md`) · README · 새 소식을 함께 고친다. 남은 탄과 쏜 수는 세지 않는다. '익명' · '개인정보를 모으지 않아요'라고 말하지 않는다.
+  - 끈 것은 `hr-count` 에 따로 둔다 ('처음 값으로'가 켜지 않게). 추적 거부(GPC · DNT)를 켠 브라우저는 화면도 서버도 세지 않는다.
+  - `trails` · `opens` 는 판 기록이 아니다: 열두 달이 지난 행은 서버가 지운다 (`runs` · `players` 는 그대로 지우지 않는다).
 - **화면 크기**: 데스크톱(키보드 · 마우스) 전용이다. 폭 768px(태블릿 기준점) 미만은 "지원하지 않는 화면" 안내로 덮는다 (`#unsupported`).
   터치 조작은 만들지 않는다. 화면을 바꿨으면 768px 폭부터 넓은 데스크톱까지 확인한다.
 - **문서와 문구**: 한국어로 쓴다. 게임 안 문구는 쉬운 말로 쓴다.
@@ -70,10 +76,10 @@ npm run build       # 화면 빌드
 
 ## 구조
 
-- `src/shared` — 서버와 화면이 함께 쓰는 것: 순위를 주고받는 모양(`board.ts`), 이름의 모양(`names.ts`), 끝까지 깬 입력 네 판(`testdata/`, 시험용), 총(`gun.ts`), 방 지도와 지도 문법(`level.ts`), 레벨 검사 도구(`levelcheck.ts`), 시뮬레이션(`game.ts`), 결정적 수학(`dmath.ts`), 판 진행기(`runner.ts`), 입력 기록 · 다시 돌리기(`replay.ts`), 화면에 그릴 것(`protocol.ts`), 버전과 새 소식(`releases.ts`)
-- `server` — 진입점 · 정적 파일(`index.ts`), API(`api.ts`), 판 토큰 · 검증(`runs.ts`), 순위 세기와 사본(`board.ts`), 못 쓰는 이름(`names.ts`), 판 기록 · 이름 저장소(`store.ts`: DATABASE_URL 이 있으면 PostgreSQL(Neon), 없으면 메모리), 요청 제한(`security.ts`), 시험 도구(`testkit.ts`)
+- `src/shared` — 서버와 화면이 함께 쓰는 것: 순위를 주고받는 모양(`board.ts`), 이름 없이 세기에서 주고받는 모양(`trail.ts`), 이름의 모양(`names.ts`), 끝까지 깬 입력 네 판(`testdata/`, 시험용), 총(`gun.ts`), 방 지도와 지도 문법(`level.ts`), 레벨 검사 도구(`levelcheck.ts`), 시뮬레이션(`game.ts`), 결정적 수학(`dmath.ts`), 판 진행기(`runner.ts`), 입력 기록 · 다시 돌리기(`replay.ts`), 화면에 그릴 것(`protocol.ts`), 버전과 새 소식(`releases.ts`)
+- `server` — 진입점 · 정적 파일(`index.ts`), API(`api.ts`), 판 토큰 · 검증(`runs.ts`), 순위 세기와 사본(`board.ts`), 이름 없이 세기: 모았다가 적기 · 표 · 적은 수 감추기(`trail.ts`), 못 쓰는 이름(`names.ts`), 판 기록 · 이름 저장소(`store.ts`: DATABASE_URL 이 있으면 PostgreSQL(Neon), 없으면 메모리), 요청 제한(`security.ts`), 시험 도구(`testkit.ts`)
 - `src/client` — 화면
-  - `main.ts` 흐름(타이틀 → 장면 → 판 → 막 사이 → 보고서), `session.ts` 한 판 · 이어서 하기, `contracts.ts` 모듈 사이의 약속, `settings.ts` 설정, `guide.ts` 한 줄 안내, `practice.ts` 장전 연습, `playback.ts` 끝난 판 되살리기(다시 보기), `keys.ts` 키, `format.ts` 시간 표시, `news.ts` 새 소식
+  - `main.ts` 흐름(타이틀 → 장면 → 판 → 막 사이 → 보고서), `session.ts` 한 판 · 이어서 하기, `contracts.ts` 모듈 사이의 약속, `settings.ts` 설정, `guide.ts` 한 줄 안내(되살아난 뒤의 한 줄 `AGAIN` 을 고치면 `guide.test.ts` 의 흉내도 함께), `practice.ts` 장전 연습, `playback.ts` 끝난 판 되살리기(다시 보기), `keys.ts` 키, `format.ts` 시간 표시, `news.ts` 새 소식
   - `scene.ts` 3D 장면(스냅샷 → 그림), `rig.ts` 아래의 총 리그
   - `gfx/` 그리는 도구: `pixel.ts` 점 격자 · 팔레트, `engine.ts` 작은 그림 → 번짐 · 외곽선 · 색 → 확대 · 품질 단계, `materials.ts` 재질, `kit.ts` 도형 · 픽셀 조각, `bake.ts` 빛 굽기, `aim.ts` 조준선, `fx.ts` 효과, `items.ts` 물건, `chars/` 캐릭터(주인공 · 졸개 · 보스), `room/` 방(뼈대 `shell.ts` · 막마다의 꾸밈 `act1~3*.ts` · 하늘 `sky.ts` · 읽는 소품 `readables.ts`)
   - `story/` 이야기: 글(`data-*.ts`) · 대사 고르기(`director.ts`) · 벽시계(`clock.ts`) · 장면(`stage.ts` · `shots.ts`) · 보고서(`report.ts`) · 초상화
@@ -81,6 +87,7 @@ npm run build       # 화면 빌드
   - `ui/` HUD · 메뉴 · 결과 화면 · 글꼴. 서버와 말하기 `net.ts`, 브라우저에 남기는 것 `store.ts`, 끝난 판을 올리고 확인받기 `verdict.ts`
     - 복구 순위: 데이터 `ranks.ts`(순위 · 볼 판 청하기 · 이름 보내기), 순위 창 `board.ts`, 이름 창 `signbox.ts`, 보고서의 순위 상자 `rankbox.ts`. 글은 모두 `story/data-text.ts` 의 `BOARD`
     - 다시 보기의 막대 `filmbar.ts`. 글은 `FILM`
+    - 이름 없이 세기: 무엇을 언제 보내는가 `trail.ts`, `무엇을 세나요?` 창 `countbox.ts`. 글은 `COUNT`
 - `dev/` — 개발용 보기 화면 (vite 개발 서버에서만. 빌드에 들어가지 않는다): `/dev/viewer.html?kinds=bug&poses=idle,walk,aim` 으로 캐릭터를 자세마다, `/dev/board.html?state=full&focus=me` 로 순위 창 · 이름 창을 상태마다 본다
 - `docs/releases/` — 버전별 GitHub 릴리즈 본문
-- `docs/design/` — 컨텐츠 기획(`content-0.5.md`: 방 목록 · 적 · 보스 · 장치 · 레벨을 만들 때의 물리), 이야기(`story-0.6.md`), 복구 순위(`leaderboard-0.7.md`), 다시 보기(`replay-0.8.md`)
+- `docs/design/` — 컨텐츠 기획(`content-0.5.md`: 방 목록 · 적 · 보스 · 장치 · 레벨을 만들 때의 물리), 이야기(`story-0.6.md`), 복구 순위(`leaderboard-0.7.md`), 다시 보기(`replay-0.8.md`), 이름 없이 세기와 막힌 사람 돕기(`trail-0.9.md`)
