@@ -1,6 +1,7 @@
-// API: 판 시작 · 완주 확인 · 복구 순위 · 이름. 주고받는 모양은 src/shared/board.ts 와 docs/design/leaderboard-0.7.md.
-// 응답에 열쇠 · 해시 · 판 번호 · 시드를 넣지 않는다 (판 시작의 답만 시드와, 판 번호가 든 토큰을 준다).
+// API: 판 시작 · 완주 확인 · 복구 순위 · 이름 · 다시 보기. 주고받는 모양은 src/shared/board.ts 와 docs/design/leaderboard-0.7.md · replay-0.8.md.
+// 응답에 열쇠 · 해시 · 판 번호 · 시드를 넣지 않는다 (예외 둘: 판 시작의 답은 시드와 판 번호가 든 토큰을, 다시 보기의 답은 시드를 준다).
 import type http from 'node:http';
+import { gzipSync } from 'node:zlib';
 import type { FinishBoard, NameWhy } from '../src/shared/board.ts';
 import { shapeName } from '../src/shared/names.ts';
 import { REPLAY_VERSION } from '../src/shared/replay.ts';
@@ -23,9 +24,11 @@ const MAX_WAITING = 4;
 /** 순위를 기다리는 시간: 순위 창 (화면은 15초를 기다린다) · 완주 확인의 답 (저장은 끝났는데 화면이 25초를 넘겨 실패로 알지 않게) · 이름을 적은 뒤 */
 const WAIT = { board: 8000, finish: 2000, name: 4000 };
 
-export function json(res: http.ServerResponse, status: number, body: unknown) {
-  res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(body));
+/** zip: 압축해서 보낸다 (받는 쪽이 풀 수 있는지는 부르는 쪽이 본다). 가볍게 누른다: 보통 판은 0.5KB 커질 뿐이고, 1MB 를 꽉 채운 판에 서버가 멈추는 시간이 반이 된다 (0.1 CPU 에서 1초 → 0.5초) */
+export function json(res: http.ServerResponse, status: number, body: unknown, zip = false) {
+  const text = JSON.stringify(body);
+  res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...(zip ? { 'Content-Encoding': 'gzip' } : {}) });
+  res.end(zip ? gzipSync(text, { level: 3 }) : text);
 }
 
 type Body = { ok: true; text: string } | { ok: false; why: 'slow' | 'big' | 'bad' };
@@ -47,14 +50,14 @@ function readBody(req: http.IncomingMessage, max: number, ms: number, maxHeld: n
 
 const parse = (t: string): unknown => { try { return JSON.parse(t); } catch { return undefined; } };
 
-/** bodyMs: 본문을 다 보낼 때까지 기다리는 시간 · maxHeld: 한꺼번에 받고 있는 본문의 합 (둘 다 시험에서만 바꾼다) */
-export function makeApi(store: RunStore, { bodyMs = 20_000, maxHeld = MAX_HELD }: { bodyMs?: number; maxHeld?: number } = {}) {
+/** bodyMs: 본문을 다 보낼 때까지 기다리는 시간 · maxHeld: 한꺼번에 받고 있는 본문의 합 · filmMs: 다시 보기의 판을 찾는 시간 (모두 시험에서만 바꾼다) */
+export function makeApi(store: RunStore, { bodyMs = 20_000, maxHeld = MAX_HELD, filmMs = WAIT.board }: { bodyMs?: number; maxHeld?: number; filmMs?: number } = {}) {
   const board = new BoardCache(store);
-  /** 주소마다의 요청 제한: 판 시작 분당 20번, 검증 분당 10번 남짓, 순위 초당 1번, 이름 분당 5번. sending: 지금 기록을 올리는 중 */
-  const buckets = new Map<string, { start: TokenBucket; finish: TokenBucket; board: TokenBucket; name: TokenBucket; sending: boolean; at: number }>();
+  /** 주소마다의 요청 제한: 판 시작 분당 20번, 검증 분당 10번 남짓, 순위 초당 1번, 이름 분당 5번, 다시 보기 분당 10번. sending: 지금 기록을 올리는 중 */
+  const buckets = new Map<string, { start: TokenBucket; finish: TokenBucket; board: TokenBucket; name: TokenBucket; film: TokenBucket; sending: boolean; at: number }>();
   const bucket = (ip: string) => {
     let b = buckets.get(ip);
-    if (!b) { b = { start: new TokenBucket(10, 20 / 60), finish: new TokenBucket(5, 10 / 60), board: new TokenBucket(20, 1), name: new TokenBucket(5, 5 / 60), sending: false, at: 0 }; buckets.set(ip, b); }
+    if (!b) { b = { start: new TokenBucket(10, 20 / 60), finish: new TokenBucket(5, 10 / 60), board: new TokenBucket(20, 1), name: new TokenBucket(5, 5 / 60), film: new TokenBucket(10, 10 / 60), sending: false, at: 0 }; buckets.set(ip, b); }
     b.at = Date.now();
     return b;
   };
@@ -109,11 +112,28 @@ export function makeApi(store: RunStore, { bodyMs = 20_000, maxHeld = MAX_HELD }
     if (n.name !== null && badName(n.name)) return no('bad');
     if (!player) return n.name === null ? json(res, 200, { me: null }) : no('none');
     try {
-      // 늦게라도 적히면 사본은 버린다. 화면은 503 이면 같은 이름을 다시 보낸다 (여러 번 보내도 같다)
-      if (!(await within(inTurn(player, () => store.rename(player, n.name, REPLAY_VERSION)).then(ok => { if (ok) board.touch(); return ok; }), WAIT.board))) return no('none');
+      // 늦게라도 적히면 사본에 알린다. 화면은 503 이면 같은 이름을 다시 보낸다 (여러 번 보내도 같다)
+      if (await within(inTurn(player, () => store.rename(player, n.name, REPLAY_VERSION)).then(p => { if (p) board.named(player, p); return p; }), WAIT.board) === false) return no('none');
       const { r, fresh } = await board.read(WAIT.name); if (!fresh) throw new Error('적은 뒤의 순위를 읽지 못했어요');
       return json(res, 200, { me: r.me(player) });
     } catch (e) { console.error('[api] 이름', (e as Error).message); return json(res, 503, { error: '이름을 저장하지 못했어요. 잠시 뒤에 다시 해 주세요' }); }
+  }
+
+  /**
+   * 순위에 오른 판의 기록. 지금 순위에 있는 판인지는 사본에서 보고(남이 볼 수 없는 판은 모르는 판과 같은 답을 준다), 기록은 그 판 하나만 DB 에서 읽는다.
+   * 순위에서 뺀 사람은 DB 도 함께 본다: SQL 로 뺀 것은 사본에 늦게 닿는다
+   */
+  async function film(req: http.IncomingMessage, res: http.ServerResponse) {
+    const id = new URL(req.url!, 'http://x').searchParams.get('id') ?? '', player = playerId(req.headers['x-player']);
+    const find = async () => {
+      if (!/^[A-Za-z0-9_-]{16}$/.test(id)) return null;
+      const { r, fresh } = await board.read(filmMs), b = r.film(id, player);
+      if (b) { const f = await store.film(b.rid); if (!f) board.touch(); return f; } // 사본에는 있는데 줄 수 없다 = 그사이 뺐다: 화면이 곧바로 다시 가져가는 순위에서도 없어지게
+      // 방금 올라온 판일 수 있다: 낡은 사본만 보고 없는 판이라고 하지 않는다
+      if (!fresh) throw new Error('낡은 순위에는 없는 판이에요'); return null;
+    };
+    try { const f = await within(find(), filmMs); return f ? json(res, 200, f, /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) : json(res, 404, { error: '지금은 다시 볼 수 없는 판이에요' }); }
+    catch (e) { console.error('[api] 다시 보기', (e as Error).message); return json(res, 503, { error: '판을 불러오지 못했어요. 잠시 뒤에 다시 해 주세요' }); }
   }
 
   return async (req: http.IncomingMessage, res: http.ServerResponse, pathname: string): Promise<void> => {
@@ -123,6 +143,10 @@ export function makeApi(store: RunStore, { bodyMs = 20_000, maxHeld = MAX_HELD }
       if (!b.board.take()) return json(res, 429, { error: '잠시 뒤에 다시 열어 주세요' });
       try { return json(res, 200, (await board.read(WAIT.board)).r.view(playerId(req.headers['x-player']))); }
       catch { return json(res, 503, { error: '순위를 아직 불러오지 못했어요. 잠시 뒤에 다시 열어 주세요' }); }
+    }
+    if (pathname === '/api/board/film') { // 여기도 Origin 을 보지 않는다. 다른 사이트의 화면은 답을 읽지 못한다 (허락하는 헤더가 없다)
+      if (req.method !== 'GET') return json(res, 405, { error: 'GET 만 받아요' });
+      return b.film.take() ? film(req, res) : json(res, 429, { error: '잠시 뒤에 다시 열어 주세요' });
     }
     if (req.method !== 'POST') return json(res, 405, { error: 'POST 만 받아요' });
     if (!originAllowed(req)) return json(res, 403, { error: '다른 사이트에서 온 요청이에요' });

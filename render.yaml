@@ -1,6 +1,6 @@
-# Render Blueprint: 게임 화면 + 실시간 게임 서버를 웹 서비스 하나로 배포한다.
+# Render Blueprint: 게임 화면 + 판 시작 · 점수 확인 · 복구 순위 API 를 웹 서비스 하나로 배포한다.
 # 사용법: Render 대시보드 → New → Blueprint → 이 저장소 선택 → Apply.
-# 이후 main 브랜치에 푸시할 때마다 자동으로 다시 배포된다 (배포 순간 진행 중인 판은 끊긴다).
+# 이후 main 브랜치에 푸시할 때마다 자동으로 다시 배포된다 (하던 판은 끊기지 않는다: 게임은 브라우저에서 돌고, 기록은 규칙 번호가 같으면 새 서버도 받는다).
 services:
   - type: web
     name: hotfix-reload
@@ -16,7 +16,7 @@ services:
     startCommand: NODE_ENV=production exec node --import tsx server/index.ts
     healthCheckPath: /healthz
     autoDeployTrigger: commit
-    # 게임에 들어가지 않는 파일만 바뀐 커밋은 다시 배포하지 않는다 (배포하면 진행 중인 판이 끊긴다).
+    # 게임에 들어가지 않는 파일만 바뀐 커밋은 다시 배포하지 않는다 (까닭 없이 서버를 다시 띄우지 않게. 배포해도 하던 판은 끊기지 않는다).
     buildFilter:
       ignoredPaths:
         - "**/*.md"

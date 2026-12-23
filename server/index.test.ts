@@ -33,7 +33,9 @@ test('운영 설정: 같은 사이트의 GET 에는 Origin 이 없어도 순위�
     const h = hold(s.port, token, '7.7.7.7'); await new Promise(r => setTimeout(r, 30)); h.drop();
     const r = await site.finish(token, w.log, { key }); assert.deepEqual([r.status, r.body.saved, r.body.record, r.body.board.me.place], [200, true, w.result.record, 1]);
     const b = await site.board(key), n = await site.name(key, '푸딩'), again = await site.board(); assert.equal(b.status, 200); assert.equal(b.body.me.record, w.result.record); assert.equal(again.body.rows[0].name, '푸딩'); assert.equal(again.body.me, null);
-    for (const x of [r, b, n, again]) { assert.match(x.type!, /json/); for (const no of [key, playerId(key)!, rid, token]) assert.ok(!x.text.includes(no)); }
+    // 다시 보기도 같은 사이트의 GET 이다. 0.6.0 에 시작한 판이라 임자에게만 준다
+    const id = b.body.rows[0].film, f = await site.film(id, { key }), no = await site.film(id); assert.equal(f.status, 200); assert.deepEqual(f.body, { seed: w.seed, record: w.result.record, log: w.log }); assert.equal(no.status, 404); assert.ok(!('film' in again.body.rows[0]));
+    for (const x of [r, b, n, again, f, no]) { assert.match(x.type!, /json/); for (const no of [key, playerId(key)!, rid, token]) assert.ok(!x.text.includes(no)); }
     assert.ok(s.alive());
   } finally { await s.stop(); }
 });
@@ -47,6 +49,7 @@ test('DB 가 끊겼다 이어져도 완주를 잃지 않는다: 저장 실패 �
     // 찜만 하고 서버가 꺼진 것과 같은 행
     await db.raw.query("INSERT INTO runs (rid, seed, version, replay_version, started_at) VALUES ($1, $2, '0.6.0', 3, now())", [rid, W.seed]);
     w.join(); assert.deepEqual((await caller(s.port).finish(token, W.log, { key })).body, want); assert.deepEqual(await row(), { version: '0.6.0', won: true, record_ms: W.result.record, player: playerId(key), done: true });
-    await s.stop(); s = await spawnServer(env); const c = caller(s.port); assert.deepEqual((await c.finish(token, 0, { key })).body, want); assert.deepEqual((await c.board(key)).body.me, want.board.me); assert.ok(s.alive());
+    await s.stop(); s = await spawnServer(env); const c = caller(s.port); assert.deepEqual((await c.finish(token, 0, { key })).body, want); const b = (await c.board(key)).body; assert.deepEqual(b.me, want.board.me); assert.deepEqual((await c.film(b.rows[0].film, { key })).body, { seed: W.seed, record: W.result.record, log: W.log });
+    w.cut(); assert.equal((await c.film(b.rows[0].film, { key })).status, 503); w.join(); assert.equal((await c.film(b.rows[0].film, { key })).status, 200); assert.ok(s.alive());
   } finally { await s.stop(); w.close(); await db.drop(); }
 });

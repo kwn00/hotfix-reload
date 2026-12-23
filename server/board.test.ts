@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BoardCache, COOL_MS, FRESH_MS, playerId, Ranking } from './board.ts';
-import type { Best, Bests } from './store.ts';
+import { BoardCache, COOL_MS, filmId, FRESH_MS, playerId, Ranking } from './board.ts';
+import type { Best, Bests, Hidden } from './store.ts';
 
 const AT = Date.UTC(2026, 11, 22, 3);
-const one = (player: string, record: number, o: Partial<Best> = {}): Best => ({ player, record, deaths: 0, kills: 70, splits: null, at: AT, name: null, nameAt: null, hidden: null, ...o });
+const one = (player: string, record: number, o: Partial<Best> = {}): Best => ({ rid: `rid-${player}`, version: '0.8.0', player, record, deaths: 0, kills: 70, splits: null, at: AT, name: null, nameAt: null, hidden: null, ...o });
 const rank = (list: Best[], before: Bests['before'] = null) => new Ranking({ list, before });
 
 test('순위: 같은 기록은 같은 순위(1, 1, 3), 이름이 없어도 세고, 뺀 사람은 세지 않는다', () => {
@@ -36,11 +36,28 @@ test('열쇠는 해시로만 남고, 모양이 틀리면 없는 것으로 친다
   for (const x of [undefined, '', 'a'.repeat(21), 'a'.repeat(65), `${'a'.repeat(22)} `, '가'.repeat(22), ['a'.repeat(22)]]) assert.equal(playerId(x), null);
 });
 
+test('다시 보기: 청하는 값은 판 번호의 해시이고, 줄마다 붙고, 알리기 전(0.7.0 까지)의 판은 임자에게만 붙는다', () => {
+  assert.equal(filmId('rid-a'), '0ftmPkNwO0d7xtHu', '서버가 다시 떠도, 다음 버전에서도 같은 값'); assert.notEqual(filmId('rid-b'), filmId('rid-a'));
+  const r = rank([one('a', 100), one('b', 100, { version: '0.7.0' }), one('c', 200, { version: '0.6.0' }), one('x', 250, { hidden: 'all' }), one('d', 300, { hidden: 'name', name: '나쁜말', nameAt: 1 })]), F = Object.fromEntries(['a', 'b', 'c', 'x', 'd'].map(p => [p, filmId(`rid-${p}`)]));
+  const films = (p: string | null) => r.view(p).rows.map(q => q.film); assert.deepEqual(films(null), [F.a, undefined, undefined, F.d]); assert.ok(!('film' in r.view(null).rows[1]));
+  assert.deepEqual(films('b'), [F.a, F.b, undefined, F.d]); assert.deepEqual(films('x'), films(null));
+  // 줄에 붙는 것만 찾아진다
+  for (const p of [null, 'a', 'b', 'c', 'x', 'd']) for (const [who, id] of Object.entries(F)) assert.equal(r.film(id, p)?.player, films(p).includes(id) ? who : undefined, `${p} → ${who}`);
+  for (const id of ['', 'rid-a', 'a', '0ftmPkNwO0d7xtHv']) assert.equal(r.film(id, 'a'), null);
+});
+test('다시 보기: 100줄 밖의 내 둘레에도 붙고 찾아진다', () => {
+  const r = rank(Array.from({ length: 130 }, (_, i) => one(`p${i}`, 1000 + i))), near = r.view('p115').near; assert.deepEqual(near.map(x => r.film(x.film!, null)?.player), ['p113', 'p114', 'p115', 'p116', 'p117']);
+});
+test('다시 보기: 버전은 수로 견주고, 모르는 모양이면 남에게 보이지 않는다', () => {
+  const seen = (version: string) => !!rank([one('a', 1, { version })]).view(null).rows[0].film;
+  assert.deepEqual(['0.8.0', '0.8.1', '0.10.0', '1.0.0', '1.2.3', '10.0.0'].map(seen), Array(6).fill(true)); assert.deepEqual(['0.7.0', '0.7.99', '0.6.0', '0.1.8', '', 'x', '08', 'v0.8.0'].map(seen), Array(8).fill(false));
+});
+
 /** 답을 손으로 보내는 DB */
 function lab() {
   let now = 1_000_000, reads = 0; const wait: { ok: (b: Bests) => void; no: (e: Error) => void }[] = [];
   const c = new BoardCache({ bests: () => { reads++; return new Promise((ok, no) => { wait.push({ ok, no }); }); } }, () => now), tick = () => new Promise<void>(r => setImmediate(r));
-  return { c, tick, reads: () => reads, pass: (ms: number) => { now += ms; }, ok: async (...p: string[]) => { wait.shift()!.ok({ list: p.map(x => one(x, 100)), before: null }); await tick(); }, fail: async () => { wait.shift()!.no(new Error('down')); await tick(); } };
+  return { c, tick, reads: () => reads, pass: (ms: number) => { now += ms; }, ok: async (...p: (string | Best)[]) => { wait.shift()!.ok({ list: p.map(x => (typeof x === 'string' ? one(x, 100) : x)), before: null }); await tick(); }, fail: async () => { wait.shift()!.no(new Error('down')); await tick(); } };
 }
 const total = async (p: Promise<{ r: Ranking; fresh: boolean }>) => { const { r, fresh } = await p; return [r.view(null).total, fresh]; };
 
@@ -60,4 +77,17 @@ test('사본: DB 가 죽으면 낡은 것, 그것도 없으면 거절하고, 실
   q.c.touch(); const c = q.c.read(1000); await q.fail(); assert.deepEqual(await total(c), [1, false]); assert.deepEqual(await total(q.c.read(1000)), [1, false]); assert.equal(q.reads(), 3);
   q.c.touch(); const d = q.c.read(1000); assert.equal(q.reads(), 4, '방금 쓰기가 됐으면 바로 다시 읽는다'); await q.ok('a', 'b'); assert.deepEqual(await total(d), [2, true]);
   q.c.touch(); assert.deepEqual(await total(q.c.read(5)), [2, false], '제때 못 읽으면 낡은 것'); await q.ok('a'); assert.deepEqual(await total(q.c.read(5)), [1, true], '늦게라도 읽은 것은 쓴다');
+});
+test('사본: 이름을 적은 뒤에도 사본이 이미 그대로 말하고 있으면 다시 읽지 않는다. 조금이라도 다르거나 읽는 중이면 버린다', async t => {
+  t.mock.method(console, 'error', () => {});
+  const p = (name: string | null, hidden: Hidden = null) => ({ name, hidden }), list = (name: string | null = null) => [one('a', 100, { name, nameAt: name === null ? null : 1 }), one('x', 150, { name: '봇', nameAt: 2, hidden: 'all' })];
+  const q = lab(), again = async (what: string, want: boolean, ...l: Best[]) => { const n = q.reads(), r = q.c.read(1000); if (q.reads() > n) await q.ok(...l); assert.equal((await r).fresh, true); assert.equal(q.reads() > n, want, what); };
+  q.c.named('a', p(null)); await again('사본이 없었다', true, ...list());
+  for (let i = 0; i < 3; i++) q.c.named('a', p(null)); q.c.named('x', p('봇', 'all')); await again('이미 이름이 없다', false);
+  q.c.named('a', p('푸딩')); await again('이름이 바뀌었다', true, ...list('푸딩')); q.c.named('a', p('푸딩')); await again('같은 이름', false);
+  q.c.named('a', p('푸딩', 'name')); await again('SQL 로 가린 것을 이때 안다', true, ...list('푸딩')); q.c.named('z', p(null)); await again('사본에 없는 사람', true, ...list('푸딩'));
+  // 읽는 중이면 그것이 언제의 것인지 모른다
+  q.pass(FRESH_MS + 1); void q.c.read(1000); q.c.named('a', p('푸딩')); await q.ok(...list('젤리')); await q.ok(...list('푸딩')); assert.equal((await q.c.read(1000)).r.me('a')!.name, '푸딩');
+  // 읽지 못해 쉬는 중이었어도: 방금 적혔으니 DB 는 살아 있다. 버린 사본이 우연히 같은 말을 해도 다시 읽는다
+  q.c.touch(); const r = q.c.read(1000); await q.fail(); assert.equal((await r).fresh, false); q.c.named('a', p('푸딩')); await again('버린 사본', true, ...list('푸딩'));
 });

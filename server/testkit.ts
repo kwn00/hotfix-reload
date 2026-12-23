@@ -36,7 +36,7 @@ export function caller(port: number, origin?: string) {
     const r = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: h, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) }), text = await r.text();
     return { status: r.status, text, body: JSON.parse(text), type: r.headers.get('content-type') };
   };
-  return { call, finish: (token: string, log: unknown, o: { key?: string; ip?: string } = {}) => call('POST', '/api/run/finish', { ...o, token, body: { log } }), board: (key?: string) => call('GET', '/api/board', { key }), name: (key: string, name: unknown) => call('POST', '/api/board/name', { key, body: { name } }) };
+  return { call, finish: (token: string, log: unknown, o: { key?: string; ip?: string } = {}) => call('POST', '/api/run/finish', { ...o, token, body: { log } }), board: (key?: string) => call('GET', '/api/board', { key }), film: (id: string, o: { key?: string; ip?: string } = {}) => call('GET', `/api/board/film?id=${id}`, o), name: (key: string, name: unknown) => call('POST', '/api/board/name', { key, body: { name } }) };
 }
 const listen = (s: net.Server) => new Promise<number>(ok => s.listen(0, '127.0.0.1', () => ok((s.address() as AddressInfo).port)));
 

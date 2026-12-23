@@ -1,9 +1,10 @@
-// API 만 이 프로세스에 띄워서 본다: 완주 확인의 답에 붙는 순위 · 다시 올리기 · 천천히 보내는 요청 · 이름. 고장 난 저장소는 여기서 끼운다.
+// API 만 이 프로세스에 띄워서 본다: 완주 확인의 답에 붙는 순위 · 다시 올리기 · 천천히 보내는 요청 · 이름 · 다시 보기. 고장 난 저장소는 여기서 끼운다.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { APP_VERSION } from '../src/shared/releases.ts';
-import { playerId } from './board.ts';
+import { filmId, playerId } from './board.ts';
+import { replay } from '../src/shared/replay.ts';
 import { readToken } from './runs.ts';
 import { MemoryStore } from './store.ts';
 import { hold, newKey, result, serveApi, tokenFor, win } from './testkit.ts';
@@ -11,7 +12,7 @@ import { hold, newKey, result, serveApi, tokenFor, win } from './testkit.ts';
 const W = win(101), Q = win(202), quiet = (t: TestContext) => t.mock.method(console, 'error', () => {});
 
 test('완주를 올리면 순위가 답에 붙고, 순위에 내 줄이 생긴다. 응답에 열쇠 · 해시 · 판 번호가 없다', async () => {
-  const st = new MemoryStore(), s = await serveApi(st), a = newKey(), b = newKey(), ta = tokenFor(W.seed), tb = tokenFor(Q.seed), texts: string[] = [];
+  const st = new MemoryStore(), s = await serveApi(st), a = newKey(), b = newKey(), ta = tokenFor(W.seed, '0.8.0'), tb = tokenFor(Q.seed), texts: string[] = [];
   try {
     assert.deepEqual((await s.board()).body, { total: 0, rows: [], near: [], me: null, before: null });
     const r1 = await s.finish(ta, W.log, { key: a }), me = { place: 1, record: W.result.record, name: null, hidden: null };
@@ -21,7 +22,7 @@ test('완주를 올리면 순위가 답에 붙고, 순위에 내 줄이 생긴�
     assert.deepEqual(bd.body.rows[0].acts, [fast.splits[4], fast.splits[9] - fast.splits[4], fast.splits[14] - fast.splits[9]]); assert.match(bd.body.rows[0].day, /^\d{4}-\d\d-\d\d$/);
     // 열쇠 없이 올리면 저장은 되고 순위에는 없다
     const r3 = await s.finish(tokenFor(W.seed), W.log, { ip: '3.3.3.3' }); assert.deepEqual([r3.body.saved, r3.body.board], [true, null]); assert.equal((await s.board()).body.total, 2);
-    texts.push(r1.text, r2.text, r3.text, bd.text, (await s.name(a, '푸딩')).text, (await s.board()).text);
+    texts.push(r1.text, r2.text, r3.text, bd.text, (await s.name(a, '푸딩')).text, (await s.board()).text); assert.ok(bd.body.rows.some((x: any) => x.film === filmId(readToken(ta)!.rid)));
     for (const x of texts) { for (const no of [a, b, playerId(a)!, playerId(b)!, readToken(ta)!.rid, readToken(tb)!.rid, ta]) assert.ok(!x.includes(no)); assert.ok(!/"(seed|rid|player|token|nameAt|at)"/.test(x), x); }
   } finally { s.close(); }
 });
@@ -112,7 +113,7 @@ test('거절과 요청 제한', async () => {
   const s = await serveApi(new MemoryStore()), post = (o: Parameters<typeof s.call>[2]) => s.call('POST', '/api/run/finish', o), said = (r: { status: number; body: any }) => { assert.equal(r.body.ok, false); assert.ok(typeof r.body.error === 'string'); return r.status; };
   try {
     assert.equal(said(await post({})), 400); assert.equal(said(await post({ token: tokenFor(1), body: '{', ip: '4.1.1.1' })), 400); assert.equal(said(await post({ token: tokenFor(1), body: `"${'x'.repeat(1024 * 1024)}"`, ip: '4.1.1.2' })), 400); assert.equal(said(await post({ token: tokenFor(1), body: 'null', ip: '4.1.1.3' })), 400);
-    assert.equal((await s.call('POST', '/api/board')).status, 405); assert.equal((await s.call('GET', '/api/board/name')).status, 405); assert.equal((await s.call('POST', '/api/nope')).status, 404);
+    assert.equal((await s.call('POST', '/api/board')).status, 405); assert.equal((await s.call('GET', '/api/board/name')).status, 405); assert.equal((await s.call('POST', '/api/board/film')).status, 405); assert.equal((await s.call('POST', '/api/nope')).status, 404);
     const many = await Promise.all(Array.from({ length: 24 }, () => s.call('GET', '/api/board', { ip: '5.5.5.5' }))); assert.deepEqual([many.filter(r => r.status === 200).length >= 20, many.some(r => r.status === 429)], [true, true]);
     const start = await s.call('POST', '/api/run/start'); assert.deepEqual([start.status, start.body.version, Object.keys(start.body)], [200, APP_VERSION, ['token', 'seed', 'version']]);
   } finally { s.close(); }
@@ -132,5 +133,66 @@ test('이름: 완주한 사람만 적고, 까닭을 알려 주고, 모양이 틀
       assert.deepEqual((await say('젤리')).body.me, { place: 1, record: 200_000, name: '젤리', hidden: null }); assert.equal((await say('사탕')).status, 429);
       const big = await s2.call('POST', '/api/board/name', { key, body: { name: '가', x: 'x'.repeat(2000) } }); assert.equal(big.status, 400);
     } finally { s2.close(); }
+  } finally { s.close(); }
+});
+
+test('다시 보기: 순위의 줄에서 받은 값으로 그 판의 시드와 기록을 받고, 되살리면 같은 기록이다. 다른 것은 새지 않는다', async () => {
+  const st = new MemoryStore(), s = await serveApi(st), a = newKey(), b = newKey(), t = tokenFor(W.seed, '0.8.0'), rid = readToken(t)!.rid;
+  try {
+    await s.finish(t, W.log, { key: a }); const id = (await s.board()).body.rows[0].film; assert.match(id, /^[A-Za-z0-9_-]{16}$/);
+    for (const key of [undefined, a, b]) { const f = await s.film(id, { key }); assert.equal(f.status, 200); assert.deepEqual(f.body, { seed: W.seed, record: W.result.record, log: W.log }); assert.deepEqual(replay(f.body.seed, f.body.log), W.result); for (const no of [a, b, playerId(a)!, rid, t, '"player"', '"rid"', '"token"', '"version"']) assert.ok(!f.text.includes(no)); }
+    // 받는 쪽이 풀 수 있을 때만 압축해서 보낸다
+    const get = (h: Record<string, string>) => new Promise<{ size: number; zip?: string; cache?: string }>((ok, no) => { http.get({ port: s.port, host: '127.0.0.1', path: `/api/board/film?id=${id}`, headers: h }, q => { let size = 0; q.on('data', d => { size += d.length; }); q.on('end', () => ok({ size, zip: q.headers['content-encoding'], cache: q.headers['cache-control'] })); }).on('error', no); });
+    const zip = await get({ 'Accept-Encoding': 'gzip, deflate, br' }), plain = await get({}); assert.deepEqual([zip.zip, zip.cache, plain.zip], ['gzip', 'no-store', undefined]); assert.ok(zip.size < 6000 && plain.size > zip.size * 3, `${zip.size} · ${plain.size}`);
+  } finally { s.close(); }
+});
+
+test('다시 보기: 알리기 전(0.7.0 까지)의 판은 임자에게만 준다. 값을 알아도 남에게는 모르는 판과 같은 답이다', async () => {
+  const s = await serveApi(new MemoryStore()), key = newKey(), other = newKey(), t = tokenFor(W.seed, '0.7.0'), id = filmId(readToken(t)!.rid);
+  try {
+    await s.finish(t, W.log, { key }); const mine = (await s.board(key)).body.rows[0]; assert.equal(mine.film, id); for (const k of [undefined, other]) assert.ok(!('film' in (await s.board(k)).body.rows[0]));
+    assert.equal((await s.film(id, { key })).body.seed, W.seed); const nope = await s.film('A'.repeat(16)); for (const k of [undefined, other]) { const r = await s.film(id, { key: k }); assert.deepEqual([r.status, r.text], [404, nope.text]); }
+  } finally { s.close(); }
+});
+
+test('다시 보기: 더 빠른 판으로 바뀐 옛 판 · 순위에서 뺀 사람의 판 · 모르는 값은 404 이고, 뺀 것은 사본이 낡았어도 바로 듣는다', async () => {
+  const st = new MemoryStore(), s = await serveApi(st), key = newKey(), [fast, slow] = [W, Q].sort((x, y) => x.result.record - y.result.record), ts = tokenFor(slow.seed, '0.8.0'), tf = tokenFor(fast.seed, '0.8.0'), old = filmId(readToken(ts)!.rid), now = filmId(readToken(tf)!.rid);
+  try {
+    for (const q of ['', '?id=', '?id=..%2f..%2fetc', '?id=1', `?id=${old}&id=${now}`, `?film=${old}`]) assert.equal((await s.call('GET', `/api/board/film${q}`)).status, 404, q);
+    await s.finish(ts, slow.log, { key }); assert.equal((await s.film(old, { ip: '2.2.2.2' })).body.record, slow.result.record);
+    await s.finish(tf, fast.log, { key }); assert.equal((await s.film(old, { ip: '2.2.2.2', key })).status, 404); assert.equal((await s.film(now, { ip: '2.2.2.2' })).body.record, fast.result.record);
+    st.hide(playerId(key)!, 'all'); assert.equal((await s.board()).body.rows.length, 1, '순위의 사본은 아직 모른다'); for (const k of [undefined, key]) assert.equal((await s.film(now, { ip: '2.2.2.2', key: k })).status, 404);
+    assert.equal((await s.board()).body.rows.length, 0, '낡은 것을 알았으니 순위도 다시 읽는다');
+  } finally { s.close(); }
+});
+
+test('다시 보기: DB 가 죽거나 대답하지 않으면 503 이고, 낡은 순위에 없는 판을 없는 판이라고 하지 않는다', async t => {
+  quiet(t); let mode: 'ok' | 'down' | 'hang' = 'ok'; const gate = async () => { if (mode === 'down') throw new Error('down'); if (mode === 'hang') await new Promise(() => { /* 답이 없다 */ }); };
+  class Sick extends MemoryStore { override async film(...a: Parameters<MemoryStore['film']>) { await gate(); return super.film(...a); } override async bests(...a: Parameters<MemoryStore['bests']>) { await gate(); return super.bests(...a); } }
+  const s = await serveApi(new Sick(), { filmMs: 400 }), key = newKey(), tok = tokenFor(W.seed, '0.8.0'), id = filmId(readToken(tok)!.rid);
+  try {
+    mode = 'hang'; const from = Date.now(); assert.equal((await s.film(id)).status, 503); assert.ok(Date.now() - from < 2000);
+    mode = 'ok'; const u = await serveApi(new Sick(), { filmMs: 400 });
+    try {
+      await u.finish(tok, W.log, { key }); assert.equal((await u.film(id)).status, 200); for (const m of ['down', 'hang'] as const) { mode = m; const r = await u.film(id); assert.deepEqual([r.status, typeof r.body.error], [503, 'string'], m); }
+      mode = 'down'; const t2 = tokenFor(Q.seed, '0.8.0'); await u.finish(t2, Q.log, { key: newKey(), ip: '3.3.3.3' }); assert.equal((await u.board()).body.total, 1, '낡은 순위'); assert.equal((await u.film(filmId(readToken(t2)!.rid))).status, 503); mode = 'ok';
+    } finally { u.close(); }
+  } finally { s.close(); }
+});
+
+test('다시 보기: 주소마다 한 번에 열 번까지, 다른 요청의 횟수는 쓰지 않는다', async () => {
+  const s = await serveApi(new MemoryStore());
+  try { const many = await Promise.all(Array.from({ length: 12 }, () => s.film('A'.repeat(16), { ip: '6.6.6.6' }))); assert.deepEqual([many.filter(r => r.status === 404).length, many.filter(r => r.status === 429).length], [10, 2]); assert.equal((await s.call('GET', '/api/board', { ip: '6.6.6.6' })).status, 200); assert.equal((await s.film('A'.repeat(16), { ip: '6.6.6.7' })).status, 404); } finally { s.close(); }
+});
+
+test('이름이 없는 사람이 빼기를 되풀이해도 순위를 다시 읽지 않는다. 적혔는데 답만 끊긴 뒤에 다시 보내면 다시 읽는다', async t => {
+  quiet(t); let reads = 0, cut = false;
+  class Count extends MemoryStore { override async bests(...a: Parameters<MemoryStore['bests']>) { reads++; return super.bests(...a); } override async rename(...a: Parameters<MemoryStore['rename']>) { const r = await super.rename(...a); if (cut) throw new Error('COMMIT 의 답이 끊김'); return r; } }
+  const s = await serveApi(new Count()), key = newKey();
+  try {
+    await s.finish(tokenFor(W.seed), W.log, { key }); await s.board(); const was = reads;
+    assert.deepEqual((await s.name(key, null)).body.me, { place: 1, record: W.result.record, name: null, hidden: null }); assert.deepEqual((await s.name(newKey(), null)).body, { me: null }); await s.board(); assert.equal(reads, was);
+    assert.equal((await s.name(key, '푸딩')).body.me.name, '푸딩'); assert.equal(reads, was + 1); cut = true; assert.equal((await s.name(key, null)).status, 503); cut = false;
+    assert.equal((await s.name(key, null)).body.me.name, null); assert.equal((await s.board()).body.rows[0].name, null);
   } finally { s.close(); }
 });
