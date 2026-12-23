@@ -241,8 +241,11 @@ export class CueTracker {
   }
 
   // ---------- 적의 변화 ----------
+  /** 소리를 내지 않는 동안(멈춤 · 카드 · 다시 보기의 4배속 · 방 옮기기): 지금 모습만 적어 둔다. 적지 않으면 다시 들리는 순간 그사이의 일이 한꺼번에 소리로 난다 */
   private note(s: SnapMsg) {
-    this.foes = new Map(s.enemies.map(e => [e.id, this.foes.get(e.id) ?? seen(e)]));
+    this.foes = new Map(s.enemies.map(e => { const was = this.foes.get(e.id); return [e.id, was ? { ...was, x: e.x, y: e.y, hp: e.hp, alert: e.alert, phase: e.phase } : seen(e)]; }));
+    this.bullets.clear(); if (this.sirenNext < 0) return;
+    const left = s.dead ? [] : s.sirens.filter(a => a.alive && a.t >= 0).map(a => a.t); if (left.length) this.sirenNext = Math.min(this.sirenNext, ...left); else { this.stops.push('siren'); this.sirenNext = -1; }
   }
   private enemies(f: AudioFrame, s: SnapMsg, world: number, rate: number) {
     this.spotT = Math.max(0, this.spotT - f.dt);

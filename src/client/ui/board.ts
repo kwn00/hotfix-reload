@@ -104,11 +104,11 @@ export function openBoard(o: BoardOpts, data: Ranks): BoardView {
   const d = new Dialog(M.title, { cls: 'board' });
   const sum = el('p.sum'), head = el('div.bcols', el('div.br', ...Object.entries(COLS).flatMap(([k, t]) => k === 'name' ? [el('i'), el('span.nm', t), el('i')] : [el('span', t)]))), list = el('div.blist');
   const blank = el('div.bempty'), line1 = el('p'), more = el('span'), tip = el('span.tip'), line2 = el('p', more, tip), about = el('div.cmp', line1, line2), before = el('p.bnote'), note = el('p.bnote.mine');
-  const sign = button(B.sign, () => openName()), how = button(B.how, () => { stop(); openHow(); }), watch = button(B.watch, () => { if (film) stop(); else see(all[sel]); }), retry = button(B.retry, () => { shut.focus(); void load(true); }), shut = button(B.close, () => d.close());
-  const btns = el('div.btns', el('div.left', sign, how), retry, watch, shut); btns.dataset.row = '1'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', M.title); blank.setAttribute('role', 'status'); note.setAttribute('role', 'status'); tip.setAttribute('role', 'status');
+  const sign = button(B.sign, () => openName()), how = button(B.how, () => { stop(); openHow(); }), watch = button(B.watch, () => { if (!film) see(all[sel]); else if (performance.now() - asked > CALM && !twice) stop(); }), retry = button(B.retry, () => { shut.focus(); void load(true); }), shut = button(B.close, () => d.close());
+  watch.addEventListener('click', e => { twice = e.detail > 1; }, true); const btns = el('div.btns', el('div.left', sign, how), retry, watch, shut); btns.dataset.row = '1'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', M.title); blank.setAttribute('role', 'status'); note.setAttribute('role', 'status'); tip.setAttribute('role', 'status');
   let board: Board | null = null, all: BoardRow[] = [], els: HTMLButtonElement[] = [], sel = 0, turn = 0, stale = false, since = 0;
   /** 지금 가져오는 판(BoardRow.film). job = 몇 번째 청한 것인가: 그만둔 것의 답은 버린다 */
-  let film: string | null = null, job = 0, /** 창이 닫힌 뒤에 할 일 */ then: (() => void) | null = null;
+  let film: string | null = null, job = 0, /** 청한 때 · 지금 누른 것이 두 번 누르기의 두 번째인가: 줄처럼 단추를 두 번 누른 손이 '그만두기'까지 누르지 않게 */ asked = 0, twice = false, /** 창이 닫힌 뒤에 할 일 */ then: (() => void) | null = null;
 
   /** 줄이 놓인 자리. 내 줄은 끝에 붙어 있을 수 있어 offsetTop 을 믿을 수 없다: 줄의 높이가 모두 같으니 차례로 센다 */
   const topOf = (i: number) => Array.from(list.children).indexOf(els[i]) * els[i].getBoundingClientRect().height;
@@ -128,7 +128,7 @@ export function openBoard(o: BoardOpts, data: Ranks): BoardView {
   /** 줄에서 Enter · 두 번 누르기 */
   const go = (r: BoardRow) => { if (film) return; beep.play(r.film ? 'ok' : 'read'); see(r); };
   const bring = async (r: BoardRow, id: string) => {
-    const n = ++job, live = () => n === job && d.isOpen; film = id; tell(F.loading); tools(); const a = await data.fetchFilm(id); if (!live()) return; film = null;
+    const n = ++job, live = () => n === job && d.isOpen; asked = performance.now(); film = id; tell(F.loading); tools(); const a = await data.fetchFilm(id); if (!live()) return; film = null;
     if (a.kind === 'ok') { then = () => o.onWatch(a.film, r); d.close(); return; }
     tools(); tell(F[a.kind]); if (a.kind === 'gone') { await load(); if (live()) tell(F.gone); } // 그사이 순위가 바뀌었다: 새 표에서 다시 고르게
   };
@@ -158,9 +158,11 @@ export function openBoard(o: BoardOpts, data: Ranks): BoardView {
     // 지나가는 마우스로는 고르지 않는다: 고른 줄에서 [다시 보기]까지 가는 길에 다른 줄로 바뀐다. 두 번 누르면 처음 누른 줄의 판이다 (내 줄을 누르면 표가 움직여 두 번째는 다른 줄에 떨어진다)
     let first = -1; els.forEach((e, i) => {
       e.addEventListener('focus', () => { if (sel !== i) pick(i); });
+      // 묻는 창의 단추를 두 번 누른 손이 그 밑의 줄까지 고르지 않게 (고르는 것은 누르는 순간의 초점이라 여기서 막는다)
+      e.addEventListener('mousedown', ev => { if (ev.detail > 1 && first < 0) ev.preventDefault(); });
       e.addEventListener('click', ev => {
         if (ev.detail === 2 && first >= 0) { const was = first; first = -1; els[was].focus({ preventScroll: true }); go(all[was]); return; }
-        first = i; e.focus(); if (all[i].me) center(i); beep.play('read');
+        if (ev.detail > 1 && first < 0) return; first = i; e.focus(); if (all[i].me) center(i); beep.play('read');
       });
     });
     const f = o.focus, start = Math.max(0, all.findIndex(r => (typeof f === 'object' ? r.film === f.film : f === 'me' && r.me))), i = old ? sameRow(old, sel, all) : start; sel = i; pick(i); if (!old) since = performance.now();

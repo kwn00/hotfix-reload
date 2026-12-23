@@ -93,8 +93,8 @@ function resize() {
   rig.resize(rigCv.clientWidth, rigCv.clientHeight, band.clientHeight);
   slotBtns.forEach((b, i) => { const p = i < 4 ? rig.layout.slots[i] : rig.layout.grip; b.style.left = `${p.x}px`; });
   const [, , c, d] = rig.layout.slots, l = side + d.x + (d.x - c.x), r = side + rig.layout.grip.x - (d.x - c.x) * 0.7; hud.layout(l, r);
-  // 다시 보기에서는 띠 가운데가 막대의 자리다: Q 의 남은 탄은 좁은 화면에서처럼 왼쪽 위에 뜬다 (멈춰 놓고 봐도 막대를 덮지 않게)
-  document.documentElement.style.setProperty('--strip', `${mode === 'film' ? bar.layout(l, r, dot) : 0}px`); if (mode === 'film') chat.layout(0, 0); else chat.layout(l, r);
+  // 다시 보기에서 막대가 띠 가운데에 있으면 Q 의 남은 탄은 좁은 화면에서처럼 왼쪽 위에 뜬다 (멈춰 놓고 봐도 막대를 덮지 않게). 막대가 맨 위로 갔으면 게임과 같은 자리다
+  const strip = mode === 'film' ? bar.layout(l, r, dot) : 0; document.documentElement.style.setProperty('--strip', `${strip}px`); if (mode === 'film' && !strip) chat.layout(0, 0); else chat.layout(l, r);
   scene.resize(cv.clientWidth, cv.clientHeight); // 막대가 위에 있으면 방은 그 아래의 크기로
 }
 
@@ -302,8 +302,8 @@ let opening = 0, loading = false, filmBack = () => toTitle();
 const REST = { room: 0.4, back: 0.35, end: 0.6 };
 /** 나눠서 하는 일을 한 번에 14ms 씩만 한다: 화면이 멈추지 않는다 */
 function work<T>(g: Generator<number, T>): IteratorResult<number, T> { const t0 = performance.now(); let x = g.next(); while (!x.done && performance.now() - t0 < 14) x = g.next(); return x; }
-/** 지금 보이는 화면과 맨 위의 창 */
-const here = () => [mode, title.isOpen, result.isOpen, Array.from(document.querySelectorAll('dialog[open]')).at(-1)];
+/** 지금 보이는 화면과 맨 위의 창, 그리고 타이틀이 다른 일(이어서 복구 · 새 판)을 하고 있는가 */
+const here = () => [mode, title.isOpen, title.start.disabled, result.isOpen, Array.from(document.querySelectorAll('dialog[open]')).at(-1)];
 /**
  * 판 하나를 연다. 타이틀이나 보고서에서 부르고(그 위에 뜬 창에서 불러도 된다), 나오면 그 화면이 다시 보인 뒤에 back 을 부른다 (창을 다시 띄우는 일).
  * 되살려 보는 동안(보통 0.1초 안쪽)에는 보던 화면이 그대로 있고, 그사이에 다른 것을 누르면 열지 않는다. 열었으면 true.
@@ -322,7 +322,7 @@ async function watch(reel: Reel, back?: () => void): Promise<boolean> {
 }
 function leaveFilm() { beep.play('back'); film = job = null; rest = 0; bar.close(); clearFrame(); chat.clear(); roomClock.hide(); filmBack(); }
 /** 새 방에 들어섰거나 다른 데로 옮겼다: 무대를 새로 세운다 */
-function stand(t: number) { scene.shot = null; scene.setRoom(film!.room); rig.reset(); world.reset(); culprit.reset(); clearFrame(); rest = t; }
+function stand(t: number) { scene.shot = null; scene.setRoom(film!.room, !!film!.snap.boss); rig.reset(); world.reset(); culprit.reset(); clearFrame(); rest = t; }
 /** 틱을 돌리면 안 되는 때: 보는 사람이 멈춤 · 지원하지 않는 폭 · 화면이 끊김 */
 const halted = () => bar.paused || small.matches || scene.lost;
 /** 진짜 판의 고리(simulate)와 따로 둔다: 여기서 무엇을 고쳐도 하는 판이 달라지지 않게 */
@@ -338,6 +338,7 @@ function filmFrame(raw: number) {
     if (k === 'end') { acc = TICK; rest = REST.end; bar.end(); return; } if (k === 'room') { stand(REST.room); if (dozing()) wakeUp(); return; } // 다 보고 순위 창으로 돌아갈 때 서버가 자고 있지 않게
     if (k === 'back') { clearFrame(); scene.restart(); rig.reset(); culprit.reset(); world.reset(); rest = REST.back; return; }
     if (ev.includes('boss-down')) { stop = 0.35; return; } if (ev.includes('kill') || ev.includes('takedown')) { stop = 0.045; return; }
+    if (f.runner.state.flashes.some(q => !q.enemy)) return; // 쏜 틱은 꼭 한 번 그린다: 4배속에서 다음 틱의 각도로 그리면 불꽃과 탄이 반대쪽을 볼 수 있다. 남은 시간은 다음 프레임에 쓴다
   }
 }
 
@@ -381,7 +382,7 @@ addEventListener('keydown', e => {
     const press = e.target instanceof HTMLButtonElement && (e.code === 'Enter' || e.code === 'Space'); // 단추를 누른 것
     if (!e.repeat && !press) { nextLine(); e.preventDefault(); } return;
   }
-  if (loading && e.repeat) { e.preventDefault(); return; } // 다시 보기를 고른 Enter 를 누르고 있는 것은 다른 것을 고른 것이 아니다
+  if (loading && (e.repeat || e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) { e.preventDefault(); return; } // 다시 보기를 고른 Enter 를 누르고 있거나 두 번 친 것은 다른 것을 고른 것이 아니다
   if (mode === 'film') { bar.key(e); return; }
   if (mode === 'title') { if (e.code.startsWith('Arrow')) title.start.focus(); return; }
   if (mode === 'result') { if (result.isOpen) result.key(e); return; }
@@ -441,7 +442,8 @@ function simulate(raw: number) {
 let last = performance.now(), learnedAt = 0, later: UiSound[] = [];
 function frame(now: number) {
   requestAnimationFrame(frame); const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, raw); last = now;
-  if (settings.quality === 'auto' && !document.hidden && auto.add(raw * 1000, mode === 'play' || mode === 'practice' || mode === 'film')) scene.setQuality(auto.level);
+  // 다시 보기에서 방을 새로 세운 프레임은 세지 않는다: → 를 잇달아 누르면 느린 기계로 보고, 그 뒤의 진짜 판까지 화질이 내려간다
+  if (settings.quality === 'auto' && !document.hidden && !(mode === 'film' && (job || rest > 0)) && auto.add(raw * 1000, mode === 'play' || mode === 'practice' || mode === 'film')) scene.setQuality(auto.level);
   if (mode === 'play' || mode === 'practice') simulate(raw); else if (mode === 'hold') holdFrame(Math.min(raw, 0.25)); else if (mode === 'film') filmFrame(raw);
   if (mode === 'title' || mode === 'result') { backdrop.frame(dt, now, motionOff()); if (mode === 'title') title.frame(dt, motionOff()); else result.frame(Math.min(raw, 0.25)); }
   else if (mode === 'scene') sceneFrame(dt, Math.min(raw, 0.25), now);
@@ -450,7 +452,8 @@ function frame(now: number) {
   // 소리는 어느 화면에서나 한 프레임에 한 번. 보스 카드의 소리는 그 방을 한 번 알린 뒤에 낸다
   const s = sim();
   // 다시 보기: 4배속과 옮기는 중에는 효과음 없이 깔림만 낸다 (발소리 · 총소리를 다 내면 시끄럽기만 하다)
-  const rush = !!film && (bar.speed > 2 || !!job), as: Mode = !film ? mode : bar.paused ? 'pause' : rush ? 'hold' : 'play'; if (rush) { events = []; flashes = []; impacts = []; }
+  const rush = !!film && (bar.speed > 2 || !!job), back = mode === 'hold' && hold?.kind === 'respawn' && hold.t === 0, // 되살아난 그 프레임: 틱은 멈췄지만 되살아나는 소리는 내야 한다
+    as: Mode = !film ? (back ? 'play' : mode) : bar.paused ? 'pause' : rush ? 'hold' : 'play'; if (rush) { events = []; flashes = []; impacts = []; }
   const heard = s && { ...s.snap, events: events as SnapMsg['events'], flashes, impacts };
   audio.frame({ mode: as, room: s?.room ?? null, s: heard, prev: s?.prev ?? null, events, dt: raw });
   for (const k of later) audio.ui(k); later = []; events = []; flashes = []; impacts = [];

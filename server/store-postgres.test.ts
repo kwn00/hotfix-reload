@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { mulberry32 } from '../src/shared/game.ts';
-import { REPLAY_VERSION, replay, type ReplayLog } from '../src/shared/replay.ts';
+import { inputsOf, Recorder, REPLAY_VERSION, replay, type ReplayLog } from '../src/shared/replay.ts';
 import { Ranking } from './board.ts';
 import { MemoryStore, PostgresStore, type RunStore } from './store.ts';
 import { noDb, result, schema, win, wire } from './testkit.ts';
@@ -115,6 +115,9 @@ for (const kind of ['메모리', 'PostgreSQL']) test(`다시 보기 (${kind}): �
     await hide('name'); assert.ok(await st.film('a')); await hide('all'); assert.equal(await st.film('a'), null); await hide(null); assert.ok(await st.film('a'));
     await st.claim(run('b')); await st.complete('b', result({ won: false }), w.log, 'P'); await st.claim(run('c')); await st.complete('c', result({}), null, 'P'); await st.claim(run('d')); await st.complete('d', result({}), w.log, null);
     assert.equal(await st.film('b'), null, '끝까지 깨지 못한 판'); assert.equal(await st.film('c'), null, '기록이 없는 완주'); assert.ok(await st.film('d'), '임자가 없는 판을 가리는 것은 순위(board.ts)의 일이다');
+    // 받는 한도(1MB)를 꽉 채운 기록은 다시 적으면 두 배가 넘는다: 저장한 판을 못 읽는 일이 없게
+    const full = { v: REPLAY_VERSION, ticks: 172_000, e: Array.from({ length: 86_000 }, () => [2, 0, 3, 4, 0] as [number, number, number, number, number]) }, rec = new Recorder(); for (const i of inputsOf(full)) rec.add(i); const long = rec.log(), size = JSON.stringify(long).length;
+    assert.ok(JSON.stringify(full).length < 1024 * 1024 + 2000 && size > 2.2 * 1024 * 1024, String(size)); await st.claim(run('e')); await st.complete('e', result({}), long, 'Q'); assert.equal((await st.film('e'))?.log.e.length, long.e.length);
   } finally { await st.close(); await db?.drop(); }
 });
 test('PostgreSQL: 0.6.0 이 받은 대로 적은 기록에서는 아는 것만 꺼내고, 이상한 기록은 풀다가 메모리를 쓰지 않고 버린다', { skip }, async t => {

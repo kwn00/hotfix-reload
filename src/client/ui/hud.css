@@ -201,7 +201,7 @@
 .ghead .fill { background: var(--green); }
 .ammo { display: grid; grid-template-rows: repeat(4, auto); grid-auto-flow: column; grid-auto-columns: 1fr; gap: calc(var(--p) * 2) calc(var(--p) * 12); }
 .arow { display: flex; align-items: center; gap: calc(var(--p) * 4); font: var(--fs); color: var(--hi); }
-.arow .lab { width: calc(var(--p) * 20); }
+.arow .lab { width: 3.4em; white-space: nowrap; } /* 글자 크기로 잰다: 작은 글은 점 배수로 커지지 않아, 점으로 재면 두 줄로 꺾이는 크기가 있다 */
 .arow b { font: var(--fb); color: var(--yellow); }
 .none { color: var(--o1); }
 .pipsrow { display: flex; gap: var(--p); }
@@ -293,5 +293,8 @@
 [data-mode='film'] .safe { top: calc(var(--strip) + var(--p) * 7); }
 [data-mode='film'] .bossbar { top: calc(var(--strip) + var(--p) * 38); }
 [data-mode='film'] .console.narrow { top: calc(var(--strip) + var(--p) * 66); }
+/* 막대가 위에 있으면 쓰러짐 띠는 화면 틀(몸 · 시계) 바로 아래로, 낮게: 시계도 쓰러진 사람도 덮지 않는다 */
+#ui:has(.film.top) .down { top: max(calc(50vh - var(--band) / 2 - var(--p) * 34), calc(var(--strip) + var(--p) * 45)); }
+#ui:has(.film.top) .down .spr { display: none; }
 /* 콘솔은 남은 탄(Q)을 볼 때만 보인다 */
 [data-mode='film'] .console:not(.checking) { display: none; }

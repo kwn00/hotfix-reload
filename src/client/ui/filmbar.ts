@@ -35,8 +35,10 @@ export class FilmBar {
   ended = false;
   private who = el('span.fwho'); private me = el('i.tagme', BOARD.main.me); private rec = el('span'); private room = el('span.froom'); private track = el('div.ftrack'); private time = el('span'); private diff = el('b');
   private f: Playback | null = null; private best: Splits = []; private segs: { b: HTMLButtonElement; fill: HTMLElement; w: string }[] = [];
-  /** 마우스나 초점이 올라간 칸: 누르기 전에 그 방의 이름과 시간을 보여 준다 */
+  /** 가리킨 칸(마우스를 움직여 올렸거나 초점이 간 칸): 누르기 전에 그 방의 이름과 시간을 보여 준다 */
   private peek = -1; private shown = '';
+  /** 가리킨 것으로 치지 않는 칸: 방금 누른 칸(이제는 지금 보는 방을 말해야 한다). 마우스가 나갔다 들어오면 풀린다 */
+  private mute = -1;
   private play = this.make(['Space'], B.pause, [() => this.toggle()]); private fast = this.make(['↓', '↑'], '', [() => this.faster(-1), () => this.faster(1)], [S.slower, S.faster]);
 
   constructor(parent: HTMLElement, private on: FilmActs) {
@@ -53,14 +55,18 @@ export class FilmBar {
 
   /** best = 내 가장 빠른 판의 방마다의 기록 시간 (없으면 빈 것) */
   open(f: Playback, best: Splits) {
-    this.f = f; this.best = best; this.paused = this.ended = false; this.speed = 1; this.peek = -1; this.shown = ''; const r = f.reel, name = nameOf(r);
+    this.f = f; this.best = best; this.paused = this.ended = false; this.speed = 1; this.peek = this.mute = -1; this.shown = ''; const r = f.reel, name = nameOf(r);
     this.who.replaceChildren(...(r.place === null ? [] : [el('b', fill(B.place, { place: r.place })), ' ']), el(r.name === null && !r.mine ? 'span.anon' : 'b', name), ...(r.dup ? [el('span.dup', `(${r.dup})`)] : [])); show(this.me, r.mine && r.name !== null);
     text(this.rec, fmtRecord(r.record));
     this.segs = f.starts.map((from, i) => {
       const len = (f.starts[i + 1] ?? f.end) - from, fillEl = el('i'), b = el('button.fseg', fillEl); b.type = 'button'; b.style.flexGrow = String(len); b.setAttribute('aria-label', fill(S.from, { room: ROOMS[i].name }));
       for (const d of f.falls) if (d >= from && d < from + len) { const m = el('u'); m.style.left = `${(d - from) / len * 100}%`; b.append(m); } // 쓰러진 자리. 쏜 자리는 찍지 않는다
-      b.addEventListener('mousedown', e => e.preventDefault()); b.addEventListener('click', () => this.go(from));
-      for (const k of ['mouseenter', 'focus'] as const) b.addEventListener(k, () => { this.peek = i; }); for (const k of ['mouseleave', 'blur'] as const) b.addEventListener(k, () => { this.peek = -1; });
+      b.addEventListener('mousedown', e => e.preventDefault());
+      // 순위 창의 [다시 보기]를 두 번 누른 손이 그 자리에 뜬 칸까지 누르지 않게 (마지막 방부터 틀게 된다)
+      b.addEventListener('click', e => { if (e.detail > 1) return; this.peek = -1; this.mute = i; this.go(from); });
+      // 막대가 뜬 자리에 마우스가 그대로 있던 것은 가리킨 것이 아니다: 정말 움직였을 때만
+      b.addEventListener('mousemove', e => { if ((e.movementX || e.movementY) && this.mute !== i) this.peek = i; }); b.addEventListener('focus', () => { if (this.mute !== i) this.peek = i; });
+      for (const k of ['mouseleave', 'blur'] as const) b.addEventListener(k, () => { this.peek = this.mute = -1; });
       return { b, fill: fillEl, w: '' };
     });
     this.track.replaceChildren(...this.segs.map(s => s.b)); show(this.root, true); this.label(); this.frame();
@@ -78,7 +84,7 @@ export class FilmBar {
   end() { if (this.ended) return; this.ended = this.paused = true; this.label(); this.on.say(S.end); }
   toggle() { if (this.ended) { this.go(0); return; } this.paused = !this.paused; beep.play('tick'); this.label(); }
   faster(d: 1 | -1) { const v = SPEEDS[SPEEDS.indexOf(this.speed) + d]; if (!v) return; this.speed = v; beep.play('tick'); this.label(); }
-  hop(d: 1 | -1) { if (this.f) { this.peek = -1; this.go(this.f.hop(d)); } }
+  hop(d: 1 | -1) { if (this.f) { this.peek = -1; this.go(this.f.hop(d, this.speed)); } }
   /** 끝까지 본 뒤에 옮기면 거기서부터 다시 튼다. 멈춰 두고 옮기면 멈춘 채로 */
   private go(t: number) {
     const f = this.f; if (!f || t === (f.goal ?? f.at)) return; if (this.ended) { this.ended = this.paused = false; this.label(); } beep.play('tick'); this.on.seek(t);

@@ -46,7 +46,7 @@ export class AimTrack {
   }
 }
 
-/** 방을 이만큼(틱) 넘게 봤으면 뒤로 가기가 앞방이 아니라 그 방의 처음이다 (2초) */
+/** 방을 이만큼(틱) 넘게 봤으면 뒤로 가기가 앞방이 아니라 그 방의 처음이다. 보는 사람의 2초: 배속만큼 늘린다 */
 const BACK = 60;
 /** 이만큼(틱) 돌릴 때마다 쉴 틈을 준다 */
 const REST = 500;
@@ -92,8 +92,8 @@ export class Playback {
   /** t 틱에 있는 방 */
   roomAt(t: number): number { let r = 0; while (r + 1 < this.starts.length && this.starts[r + 1] <= t) r++; return r; }
   /** 방을 하나 옮기면 갈 틱. 뒤로는 음악 재생기처럼 그 방의 처음부터. 옮기는 중에 또 누르면 가려던 곳에서 센다 */
-  hop(d: 1 | -1): number {
-    const t = this.goal ?? this.at, r = this.roomAt(t), from = this.starts[r]; return d > 0 ? this.starts[r + 1] ?? this.end : t - from > BACK ? from : this.starts[Math.max(0, r - 1)];
+  hop(d: 1 | -1, speed = 1): number {
+    const t = this.goal ?? this.at, r = this.roomAt(t), from = this.starts[r]; return d > 0 ? this.starts[r + 1] ?? this.end : t - from > BACK * speed ? from : this.starts[Math.max(0, r - 1)];
   }
   /** 그 틱으로 옮긴다: 스냅샷은 도착한 틱에서만 만든다. 뒤로 가려면 처음부터 (15분 판의 마지막 방까지 0.02초라 중간 저장점을 두지 않는다) */
   seek(to: number): Generator<number, void> { this.held = this.angle(0); this.goal = Math.max(0, Math.min(this.end, to)); return this.go(this.goal); }

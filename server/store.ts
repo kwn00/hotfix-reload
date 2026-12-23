@@ -50,10 +50,10 @@ function renamed(was: Person, name: string | null): Person & { moved: boolean } 
 }
 
 /**
- * 푼 기록의 크기 한도: 받는 본문(1MB, api.ts)보다 넉넉하게. 다시 적으면 숫자의 글자 수가 조금 늘 수 있다.
+ * 푼 기록의 크기 한도. 받는 본문(1MB, api.ts)을 다시 적으면 많아야 2.5배쯤이 된다: 한 항목이 둘로 늘고 각도의 글자가 길어진다.
  * 압축은 천 배까지 불어나므로, 한도 없이 풀면 1MB 짜리 행 하나가 512MB 서버를 죽일 수 있다
  */
-const MAX_LOG = 2 * 1024 * 1024;
+const MAX_LOG = 3 * 1024 * 1024;
 const packLog = (log: ReplayLog) => gzipSync(Buffer.from(JSON.stringify(log)));
 /** 적어 둔 글은 남이 보낸 것이다: 0.6.0 의 서버는 받은 글을 그대로 적었다. 검사하고 아는 것만 새로 담는다 */
 function unpackLog(gz: Buffer): ReplayLog | null {

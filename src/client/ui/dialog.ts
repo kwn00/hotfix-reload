@@ -10,8 +10,8 @@ const TWICE = 400; let esc: KeyboardEvent | null = null;
 /** 마지막으로 받은 Esc 뒤로 창이 열리거나 닫혔는가. 창과 상관없는 Esc(장면 건너뛰기 등)는 건드리지 않는다 */
 let turned = false;
 globalThis.addEventListener?.('keydown', e => { // 시험(node)에는 없다
-  if (e.code !== 'Escape' || e.repeat || composing(e)) return; const again = turned && esc !== null && e.timeStamp - esc.timeStamp < TWICE; esc = e;
-  if (again) { e.preventDefault(); e.stopImmediatePropagation(); } else turned = false;
+  if (e.code !== 'Escape' || e.repeat || composing(e)) return; if (turned && esc !== null && e.timeStamp - esc.timeStamp < TWICE) { e.preventDefault(); e.stopImmediatePropagation(); return; } // 듣지 않은 것은 세지 않는다: 계속 두드리면 0.4초마다 하나씩은 듣는다
+  esc = e; turned = false;
 }, true);
 
 type Keys = readonly (readonly [key: string, does: string])[];
@@ -38,7 +38,8 @@ export class Dialog {
     this.root.addEventListener(
       'mousedown',
       e => {
-        if (e.target !== this.root || o.close === false) return; const r = this.root.getBoundingClientRect();
+        if (e.target !== this.root || o.close === false || e.detail > 1) return; // 이 창을 연 단추를 두 번 누른 것은 바깥을 누른 것이 아니다
+        const r = this.root.getBoundingClientRect();
         if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) this.close();
       }
     );

@@ -83,6 +83,8 @@ test('여는 일은 나눠서 한다. 옮기는 동안에는 떠나온 그림 ·
 test('방 옮기기: 뒤로는 2초 넘게 봤으면 그 방의 처음, 아니면 앞방. 처음과 끝을 넘지 않는다', () => {
   const f = open(WINS[2]), at = (t: number) => { all(f.seek(t)); return [f.hop(-1), f.hop(1)]; }, s = f.starts;
   assert.deepEqual(at(0), [0, s[1]]); assert.deepEqual(at(s[4] + 60), [s[3], s[5]]); assert.deepEqual(at(s[4] + 61), [s[4], s[5]]); assert.deepEqual(at(s[14]), [s[13], f.end]); assert.deepEqual(at(f.end), [s[14], f.end]);
+  // 2초는 보는 사람의 시간이다: 4배속이면 네 배만큼 본 뒤다
+  all(f.seek(s[4] + 240)); assert.deepEqual([f.hop(-1, 4), f.hop(-1, 2), f.hop(-1)], [s[3], s[4], s[4]]); all(f.seek(s[4] + 241)); assert.equal(f.hop(-1, 4), s[4]);
   assert.equal(f.roomAt(s[4] - 1), 3); assert.equal(f.roomAt(s[4]), 4); assert.equal(f.roomAt(f.end), 14);
 });
 
