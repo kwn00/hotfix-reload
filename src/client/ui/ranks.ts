@@ -1,6 +1,7 @@
-// 복구 순위의 데이터: 순위 청하기 · 이름 보내기. 그리는 일은 하지 않는다 (모양은 src/shared/board.ts).
-import type { Board, BoardMe, NameWhy } from '../../shared/board.ts';
+// 복구 순위의 데이터: 순위 · 순위에 오른 판 청하기 · 이름 보내기. 그리는 일은 하지 않는다 (모양은 src/shared/board.ts).
+import type { Board, BoardMe, Film, NameWhy } from '../../shared/board.ts';
 import { shapeName } from '../../shared/names.ts';
+import { checkLog } from '../../shared/replay.ts';
 import { alive, isMe } from './net.ts';
 import { hasFiled, K, keep, kept, player, setFiled } from './store.ts';
 export { serverUp } from './net.ts';
@@ -10,15 +11,32 @@ export type BoardAnswer = { kind: 'ok'; board: Board } | { kind: 'offline' } | {
 /** 순위가 올 때마다 듣는 곳: 펴 둔 보고서의 '내 자리'가 순위 창과 다른 말을 하지 않게 */
 let seen: ((b: Board) => void) | null = null;
 export const onBoard = (f: (b: Board) => void) => { seen = f; };
+const ask = (url: string) => { const key = player(); return fetch(url, { headers: key ? { 'X-Player': key } : {}, signal: AbortSignal.timeout(15_000) }); };
 export async function fetchBoard(): Promise<BoardAnswer> {
   try {
-    const key = player(), r = await fetch('/api/board', { headers: key ? { 'X-Player': key } : {}, signal: AbortSignal.timeout(15_000) });
+    const r = await ask('/api/board');
     if (r.status === 429) return { kind: 'busy' };
     const j = await r.json() as Partial<Board> & { error?: unknown } | null; if (!j) return { kind: 'offline' };
     if (r.status === 503 && typeof j.error === 'string') return { kind: 'db' }; // 앞단의 503(배포 · 깨는 중)은 글이 아니다: 닿지 않은 것
     if (r.status === 200 && typeof j.total === 'number' && Array.isArray(j.rows) && Array.isArray(j.near)) {
       const me = isMe(j.me) ? j.me : null, board: Board = { total: j.total, rows: j.rows, near: j.near, me, before: j.before ?? null }; alive(); if (me) setFiled(true);
       seen?.(board); return { kind: 'ok', board };
+    }
+  } catch { /* 아래로 */ }
+  return { kind: 'offline' };
+}
+
+/** gone: 지금은 볼 수 없는 판 (그사이 순위가 바뀜) · bad: 받은 것이 이 화면이 틀 수 있는 판이 아님 (서버의 규칙이 새로워짐). 나머지는 BoardAnswer 와 같다 */
+export type FilmAnswer = { kind: 'ok'; film: Film } | { kind: 'gone' | 'bad' | 'offline' | 'db' | 'busy' };
+/** 순위에 오른 판 하나를 받는다. id = 줄에 붙은 BoardRow.film. 받은 글은 믿지 않고 모양을 본다 (적힌 시간에 정말 끝나는지는 트는 쪽이 돌려 본다) */
+export async function fetchFilm(id: string): Promise<FilmAnswer> {
+  try {
+    const r = await ask(`/api/board/film?id=${encodeURIComponent(id)}`); if (r.status === 429) return { kind: 'busy' };
+    const j = await r.json() as Partial<Film> & { error?: unknown } | null, ours = typeof j?.error === 'string'; // 앞단의 404 · 503 은 글이 아니다: 닿지 않은 것
+    if (ours && r.status === 404) return { kind: 'gone' }; if (ours && r.status === 503) return { kind: 'db' };
+    if (r.status === 200) {
+      const { seed, record, log } = j ?? {}; if (!Number.isInteger(seed) || !Number.isFinite(record) || record! <= 0 || checkLog(log) !== null) return { kind: 'bad' };
+      alive(); return { kind: 'ok', film: { seed: seed!, record: record!, log: { v: log!.v, ticks: log!.ticks, e: log!.e } } };
     }
   } catch { /* 아래로 */ }
   return { kind: 'offline' };

@@ -46,6 +46,6 @@ export function openSign(o: SignOpts): Dialog {
   box.addEventListener('input', () => { say(''); tally(); });
   box.addEventListener('keydown', e => { if (e.key === 'Enter' && !composing(e) && !e.repeat) { e.preventDefault(); go.click(); } });
   const about = o.me && o.me.hidden !== 'all' ? el('p', fill(had ? S.also : S.first, { record: fmtExact(o.me.record) })) : null;
-  d.body.append(el('div.sheet', el('span.k', S.who), box, el('span', S.tail)), el('div.fits', tip, count), el('div.fine', about, el('p', S.open), el('p', S.next)), btns);
+  d.body.append(el('div.sheet', el('span.k', S.who), box, el('span', S.tail)), el('div.fits', tip, count), el('div.fine', about, el('p', S.open), el('p', S.film), el('p', S.next)), btns);
   say(o.mine.refused ? W.bad : ''); tally(); d.onClose = () => o.onClose?.(); d.open(); box.focus(); box.select(); return d;
 }

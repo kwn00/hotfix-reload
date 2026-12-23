@@ -1,13 +1,13 @@
 // 결과 = 장애 보고서. 한 줄씩 타자로 찍히고, 도장이 찍히고, 댓글이 늦게 달린다. 스스로 닫히지 않는다.
 import { actTimes } from '../../shared/board.ts';
 import { fmtRecord } from '../format.ts';
-import { REPORT, type Report, type RunSummary, type Verify } from '../story/index.ts';
+import { FILM, REPORT, type Report, type RunSummary, type Verify } from '../story/index.ts';
 import { button } from './dialog.ts';
 import { arrows, beep, el, show, text } from './dom.ts';
 import { boxText, RankBox, type Placed } from './rankbox.ts';
 import { faceOf } from './sprites.ts';
 
-export interface ResultActs { again(): void; board(): void; codex(): void; home(): void; retry(): void; cookie(): void; name(): void }
+export interface ResultActs { again(): void; board(): void; codex(): void; home(): void; retry(): void; cookie(): void; name(): void; film(): void }
 const B = REPORT.buttons;
 const VERIFY: Record<Verify, string> = {
   checking: '서버가 기록을 다시 돌려 보고 있어요', ok: '확인된 기록이에요', 'ok-unsaved': '확인된 기록이에요 (서버에 저장하지는 못했어요)', failed: '서버가 기록을 확인하지 못했어요', offline: '기록 없이 한 판이라 남지 않아요'
@@ -15,20 +15,23 @@ const VERIFY: Record<Verify, string> = {
 
 /** 이만큼(초) Enter · Space · Esc 를 쉬어야 단추가 듣는다: 결말의 글을 넘기던 손이 보고서까지 넘기지 않게 */
 const CALM = 0.8;
-export interface Shown extends Placed { best: readonly number[]; cookie: boolean; why: string; newBest: boolean; canRetry: boolean }
+export interface Shown extends Placed { best: readonly number[]; cookie: boolean; why: string; newBest: boolean; canRetry: boolean; /** 다시 볼 수 있는가 (방금 끝낸 판) */ film: boolean }
 
 export class Result {
   readonly root = el('div.result.hidden');
   private paper = el('div.paper'); private big = el('div.bigtime'); private isBest = el('p.newbest', '내 가장 빠른 복구!'); private acts = el('div.acts');
   private state = el('p.vstate', el('i.lamp'), el('span')); private why = el('p.dim.why');
   private box = new RankBox(() => this.on.name()); private retry = button(B.retry, () => this.on.retry()); private cookie = button(B.cookie, () => this.on.cookie()); private again: HTMLButtonElement;
+  private film = button(B.film, () => { if (!this.busy) this.on.film(); }); private busy = false;
   private lines: HTMLElement[] = []; private n = 0; private t = 0; private late: HTMLElement[] = []; private marks: HTMLElement[] = []; private hush = 0; private fresh = 0;
   /** 확인받는 중에 편 보고서: '내 가장 빠른 복구!' 의 자리를 끝까지 비워 둔다. 답이 왔을 때 아래 단추가 밀리면 잘못 누른다 */
   private slot = false;
+  /** 타이틀에서 다시 편 지난 보고서: 입력 기록이 남아 있지 않아 다시 볼 수 없다 (아직 확인받는 중이라 남아 있어도 같게) */
+  private old = false;
 
   constructor(private on: ResultActs) {
     const two = (...b: HTMLElement[]) => { const r = el('div.two', ...b); r.dataset.row = '1'; return r; }; this.again = button(B.again, () => on.again(), 'go');
-    const btns = el('div.vbtns', this.again, two(button(B.board, () => on.board()), button(B.codex, () => on.codex())), two(button(B.home, () => on.home()), this.cookie));
+    const btns = el('div.vbtns', this.again, this.film, two(button(B.board, () => on.board()), button(B.codex, () => on.codex())), two(button(B.home, () => on.home()), this.cookie));
     this.root.append(this.paper, el('div.rail', el('span.lab', '복구 시간'), this.big, this.isBest, this.acts, this.state, this.why, this.box.root, this.retry, btns)); this.paper.tabIndex = 0;
     this.root.addEventListener('mousedown', () => this.finish());
     // 결말을 마우스로 넘기던 손도 같다: 보고서가 뜨자마자 그 자리에 있던 단추(다시 하기 · 이름 적기)를 누르지 않게
@@ -57,13 +60,15 @@ export class Result {
 
   /** all = 처음부터 다 찍힌 채로 (지난 보고서를 다시 볼 때) */
   open(sum: RunSummary, r: Report, verify: Verify, o: Shown, all = false) {
-    show(this.root, true); this.slot = verify === 'checking'; this.update(sum, r, verify, o, false); this.lines = Array.from(this.paper.querySelectorAll<HTMLElement>('[data-l]'));
+    this.old = all; show(this.root, true); this.slot = verify === 'checking'; this.update(sum, r, verify, o, false); this.lines = Array.from(this.paper.querySelectorAll<HTMLElement>('[data-l]'));
     this.late = Array.from(this.paper.querySelectorAll<HTMLElement>('[data-late]'));
     for (const e of [...this.lines, ...this.late]) e.classList.add('wait'); this.n = 0; this.t = -0.4; this.paper.scrollTop = 0; this.hush = this.fresh = CALM;
     if (all) { for (const e of [...this.lines, ...this.late]) e.classList.remove('wait'); this.n = this.lines.length; }
     this.paper.focus({ preventScroll: true });
   }
   close() { show(this.root, false); }
+  /** 이 판을 되살려 보는 중 (보통 눈 깜짝할 사이). 그동안 또 눌러도 처음부터 다시 하지 않는다 */
+  opening(on: boolean) { this.busy = on; text(this.film, on ? FILM.open.wait : B.film); }
 
   /** 서버의 답이 오면 숫자 · 확인한 사람을 바꾼다. 이미 찍힌 줄은 그대로 둔다 */
   update(sum: RunSummary, r: Report, verify: Verify, o: Shown, keep = true) {
@@ -77,14 +82,14 @@ export class Result {
     this.acts.replaceChildren(
       ...mine.map(
         (v, i) => {
-          const d = v !== null && best[i] !== null ? v - best[i]! : null, e = el('b', d === null ? '' : `${d <= 0 ? '▼' : '▲'} ${(Math.abs(d) / 1000).toFixed(1)}`);
-          if (d !== null) e.className = d <= 0 ? 'good' : 'slow'; return el('p', el('span.lab', `${i + 1}막`), el('span', v === null ? '-' : fmtRecord(v)), e);
+          const d = v !== null && best[i] !== null ? v - best[i]! : null, same = d !== null && Math.abs(d) < 50; // 0.0 으로 보일 만큼 같으면 빠르다고 하지 않는다 (순위 창과 같다)
+          const e = el('b', d === null ? '' : same ? '=' : `${d < 0 ? '▼' : '▲'} ${(Math.abs(d) / 1000).toFixed(1)}`); if (d !== null && !same) e.className = d < 0 ? 'good' : 'slow'; return el('p', el('span.lab', `${i + 1}막`), el('span', v === null ? '-' : fmtRecord(v)), e);
         }
       )
     );
     const box = boxText(o, verify, sum.record); this.state.className = `vstate ${verify}`; text(this.state.querySelector('span')!, VERIFY[box && verify === 'ok-unsaved' ? 'ok' : verify]); // 저장하지 못한 것은 상자가 말한다
     text(this.why, verify === 'failed' ? o.why : '');
-    show(this.why, !!this.why.textContent); show(this.retry, o.canRetry && (verify === 'failed' || verify === 'ok-unsaved')); text(this.retry, verify === 'failed' ? B.retry : B.resend); show(this.cookie, o.cookie);
+    show(this.why, !!this.why.textContent); show(this.retry, o.canRetry && (verify === 'failed' || verify === 'ok-unsaved')); text(this.retry, verify === 'failed' ? B.retry : B.resend); show(this.cookie, o.cookie); show(this.film, o.film && !this.old);
     this.box.update(box); const at = document.activeElement; if (at instanceof HTMLElement && this.root.contains(at) && at.offsetParent === null) this.paper.focus({ preventScroll: true }); // 고르고 있던 단추가 사라졌다
   }
   private sheet(r: Report): HTMLElement[] {

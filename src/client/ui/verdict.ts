@@ -1,6 +1,7 @@
 // 끝난 판의 뒤처리: 셈을 정리하고, 서버로 올려 확인받고, 확인되면 최고 기록을 바꾸고 순위를 알아 온다.
 // 서버에 저장되지 않은 기록은 브라우저에 남겨 다시 올린다. 답은 한참 뒤(타이틀 · 다음 판)에 올 수도 있어, 모든 일은 토큰으로 '그 판'에만 한다.
 import type { Board, BoardMe, FinishBoard } from '../../shared/board.ts';
+import type { Reel } from '../playback.ts';
 import type { Session } from '../session.ts';
 import { ClockMarks, coffee, dateText, report, type Report, type RunSummary, type Verify } from '../story/index.ts';
 import { upload, type Upload } from './net.ts';
@@ -52,20 +53,22 @@ export interface Filed {
   readonly before: readonly number[];
   /** 다시 올리면 달라질 수 있는가: 닿지 못했거나 저장하지 못한 판 (서버가 거절한 것은 다시 올려도 같다) */
   readonly canRetry: boolean;
+  /** 다시 보기로 틀 것. 방금 끝낸 판에만 있다: 지난 보고서의 입력 기록은 브라우저에 남아 있지 않다 */
+  readonly reel: Reel | null;
   report(): Report; retry(): void;
 }
 
 export class Verdict implements Filed {
   readonly sum: RunSummary; verify: Verify = 'offline'; why = ''; newBest = false; naming = false; rank = rank('none'); readonly before = bestSplits();
-  private pending: Pending | null = null; private readonly date = dateText(new Date());
+  private pending: Pending | null = null; private readonly tape: Pick<Reel, 'seed' | 'log' | 'record'>; private readonly date = dateText(new Date());
   /** changed: 보이는 것이 달라졌다 (여러 번 온다: 확인 → 순위 → 이름). v = 이 판에 대한 서버의 답이 왔을 때만 */
   constructor(run: Session, private marks: ClockMarks, private changed: (v?: Verdict) => void) {
     const s = run.snap; this.sum = { record: s.record, time: s.time, deaths: s.deaths, kills: s.kills, splits: [...run.splits], verified: false };
-    set(K.run, null); set(K.cleared, '1'); if (run.token) { this.verify = 'checking'; this.rank = rank('wait'); }
+    this.tape = { seed: run.seed, log: run.recorder.log(), record: s.record }; set(K.run, null); set(K.cleared, '1'); if (run.token) { this.verify = 'checking'; this.rank = rank('wait'); }
     const l: LastReport = { record: this.sum.record, deaths: this.sum.deaths, coffee: coffee(this.sum.record)[0], full: {
       sum: this.sum, mergeAt: marks.mergeAt, monolithAt: marks.monolithAt, verify: this.verify, date: this.date, before: this.before, at: run.startedAt } };
     set(K.last, JSON.stringify(l)); latest = this;
-    if (run.token) { this.pending = { token: run.token, log: run.recorder.log(), sum: this.sum, startedAt: run.startedAt }; open.set(run.token, this); void post(this.pending, false); }
+    if (run.token) { this.pending = { token: run.token, log: this.tape.log, sum: this.sum, startedAt: run.startedAt }; open.set(run.token, this); void post(this.pending, false); }
   }
   retry() { if (this.pending && this.verify !== 'checking') void post(this.pending, true); }
   begin() { if (this.verify === 'checking') return; this.verify = 'checking'; this.why = ''; this.rank = rank('wait'); this.changed(); }
@@ -89,6 +92,10 @@ export class Verdict implements Filed {
   /** 이름이 서버에 닿았다 */
   named(me: BoardMe) { if (this.rank.state === 'ok') { this.rank = { ...this.rank, me }; this.changed(); } }
   get canRetry() { return !!this.pending; }
+  /** 기록 없이 한 판 · 확인받지 못한 판도 볼 수 있다. 순위는 내 자리가 이 판의 것일 때만 붙인다 */
+  get reel(): Reel {
+    const me = this.rank.me, name = penName(myName(), me), top = me?.record === this.tape.record; return { ...this.tape, name, dup: name !== null && name === me?.name ? me.dup : undefined, place: top ? me.place : null, mine: true };
+  }
   report(): Report { return report({ ...this.sum, marks: this.marks, verify: this.verify, date: this.date, name: penName(myName(), this.rank.me) }); }
 }
 /** 마지막으로 끝낸 판: 이름을 바꾸면 여기 적힌 내 자리도 바뀐다 */
@@ -102,7 +109,7 @@ export function lastReport(): Filed | null {
   const now = () => { const n = readLast(get(K.last))?.full; if (n && n.at === first.at && n.date === first.date) f = n; return f!; };
   const verify = (): Verify => (pendings().some(p => p.startedAt === first.at && flying.has(p.token)) ? 'checking' : now().verify === 'checking' ? 'failed' : now().verify);
   return {
-    get sum() { return now().sum; }, get verify() { return verify(); }, why: '', newBest: false, naming: false, rank: rank('none'), before: f.before, canRetry: false,
+    get sum() { return now().sum; }, get verify() { return verify(); }, why: '', newBest: false, naming: false, rank: rank('none'), before: f.before, canRetry: false, reel: null,
     report: () => report({ ...now().sum, marks, verify: verify(), date: first.date, name: penName(myName(), null) }), retry() { /* 타이틀에서 */ }
   };
 }

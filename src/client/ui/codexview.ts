@@ -31,7 +31,7 @@ export function openCodex(met: NameSet): Dialog {
     d.body.append(list, el('div.cpage', pic, name, body, hint, el('p.count', `모은 기록 ${got} / ${all.length}`))); show(Math.max(0, all.findIndex(c => met.has(c.id))));
   }
   else d.body.append(el('p', '아직 적힌 것이 없어요.'));
-  d.open(); return d;
+  d.open(); list.querySelector('[data-first]')?.scrollIntoView({ block: 'center' }); return d; // 처음 고르는 것은 만난 것이다: 앞쪽이 모두 잠겨 있으면 목록 아래에 있다
 }
 
 const HOW: { title: string; rows: [string[], string][] }[] = [

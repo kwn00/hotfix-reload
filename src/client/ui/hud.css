@@ -243,3 +243,55 @@
 .ptext { font: var(--fm); color: var(--hi); white-space: nowrap; }
 .psub { font: var(--fb); color: var(--sub1); white-space: nowrap; }
 .pskip { margin-top: calc(var(--p) * 5); font: var(--fs); color: var(--sub); }
+
+/* 다시 보기의 조작 막대: 띠 가운데(콘솔 · 장전 연습과 같은 자리). 방 안을 가리지 않는다. 자리는 main.ts 가 콘솔과 함께 정한다 */
+.film {
+  position: absolute; bottom: calc(var(--p) * 6); height: calc(var(--band) - var(--p) * 13); padding: calc(var(--p) * 3) calc(var(--p) * 8); display: grid;
+  grid-template: 'head head' auto 'track track' auto 'cmp cmp' auto 'keys out' auto / 1fr auto; align-content: center; align-items: center; row-gap: calc(var(--p) * 4);
+  font: var(--fs); color: var(--sub1); white-space: nowrap; background: var(--ink); --line: var(--s2); box-shadow: var(--frame); pointer-events: auto;
+}
+.film:focus-visible { outline: none; }
+.film.paused { --line: var(--yellowd); }
+.fhead { grid-area: head; display: flex; align-items: baseline; gap: calc(var(--p) * 5); min-width: 0; color: var(--fg); }
+.fhead > * { flex: none; }
+.fhead .fwho { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: var(--fb); color: var(--hi); }
+.fwho b { font-weight: normal; }
+.fwho :is(.anon, .dup) { color: var(--sub1); }
+.fhead .tagme { margin-left: calc(var(--p) * -2); }
+.froom { margin-left: auto; color: var(--sub1); }
+/* 방 열다섯 칸: 너비 = 걸린 시간, 붉은 눈금 = 쓰러진 자리, 누르면 그 방부터. 누를 곳은 칸보다 위아래로 조금 넓다 */
+.ftrack { grid-area: track; display: flex; gap: var(--p); }
+.fseg { position: relative; flex: 1 1 0; min-width: calc(var(--p) * 5); height: calc(var(--p) * 13); padding: calc(var(--p) * 3) 0; background: var(--s0) content-box; }
+.fseg i { display: block; height: 100%; width: 0; background: var(--o1); }
+.fseg.now i { background: var(--hi); }
+.fseg.now { background-color: var(--s1); }
+.fseg u { position: absolute; top: calc(var(--p) * 1); width: var(--p); height: calc(var(--p) * 11); margin-left: calc(var(--p) * -0.5); background: var(--red); }
+.fseg:is(:hover, :focus-visible) { background-color: var(--o1); }
+.fseg:is(:hover, :focus-visible) i { background: var(--yellow); }
+.fseg:focus-visible { outline-offset: 0; }
+.film.peek :is(.froom, .fcmp > span) { color: var(--yellow); }
+.fcmp { grid-area: cmp; display: flex; gap: calc(var(--p) * 6); min-height: 1.5em; }
+.fcmp b { font-weight: normal; color: var(--hi); }
+.fcmp .good { color: var(--green); }
+.fcmp .slow { color: var(--yellow); }
+.fkeys { grid-area: keys; display: flex; gap: calc(var(--p) * 6); }
+.fout { grid-area: out; }
+.fk { display: flex; align-items: center; gap: calc(var(--p) * 1); color: var(--sub1); }
+.fk button, button.fk { padding: calc(var(--p) * 1) 0 calc(var(--p) * 1) var(--p); }
+.fk .key { margin-bottom: 0; }
+:is(.fk button, button.fk):hover .key, :is(.fk button, button.fk):focus-visible .key { background: var(--yellow); }
+.fk:hover { color: var(--hi); }
+/* 글이 바뀌어도(멈춤 · 이어 보기 · 처음부터) 옆의 단추가 손 밑에서 움직이지 않게 */
+.fkeys > button.fk > span { min-width: 4.4em; }
+/* 띠에 자리가 없으면 맨 위에. 견줌은 키 옆에 두어 낮게 만든다. 계단을 오르는 주인공을 덮지 않게 방과 화면 틀이 그 높이(--strip, main.ts 가 잰다)만큼 내려간다 */
+.film.top {
+  left: var(--edge); right: var(--edge); top: calc(var(--p) * 4); bottom: auto; height: auto; row-gap: calc(var(--p) * 2);
+  grid-template: 'head head head' auto 'track track track' auto 'keys cmp out' auto / auto 1fr auto; column-gap: calc(var(--p) * 8);
+}
+[data-mode='film'] #c { top: var(--strip); height: calc(100vh - var(--band) - var(--strip)); }
+[data-mode='film'] .world { top: var(--strip); }
+[data-mode='film'] .safe { top: calc(var(--strip) + var(--p) * 7); }
+[data-mode='film'] .bossbar { top: calc(var(--strip) + var(--p) * 38); }
+[data-mode='film'] .console.narrow { top: calc(var(--strip) + var(--p) * 66); }
+/* 콘솔은 남은 탄(Q)을 볼 때만 보인다 */
+[data-mode='film'] .console:not(.checking) { display: none; }
