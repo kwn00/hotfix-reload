@@ -103,7 +103,8 @@ export class Scene3D {
   get lost() { return this.engine.lost; }
 
   // ---------- 방 ----------
-  setRoom(r: RoomMsg) {
+  /** boss: 이 방의 보스가 아직 있는가. 다시 보기에서 싸움이 끝난 자리로 옮기면 아침놀이 처음부터 꺼져 있어야 한다 */
+  setRoom(r: RoomMsg, boss = true) {
     this.room = r; this.tiles = Uint8Array.from(r.tiles, c => Number(c));
     this.forget(); this.broken.clear();
     for (const s of this.sirens.values()) { this.dyn.remove(s.m, s.lamp); s.mat.dispose(); } this.sirens.clear();
@@ -114,7 +115,7 @@ export class Scene3D {
     this.key.color.set(m.key);
     const g = this.engine.u; g.uExposure.value = m.exposure; g.uLift.value.set(...m.lift); g.uGain.value.set(...m.gain); g.uSat.value = m.sat;
     this.fx.setRoom(m, r.w * TILE, r.h * TILE, b.floorY, { tiles: this.tiles, w: r.w, theme: r.theme, lamps: r.decor.filter(q => q.kind === 'lamp').map(q => q.x) });
-    monday.value = 1;
+    monday.value = boss ? 1 : 0;
   }
   /** 지금까지 그리던 적 · 줍는 것을 효과 없이 치운다. 주인공과 카메라는 다음 프레임에 새 자리에 바로 서고, 0.4초 동안 나오는 적은 빛기둥 없이 선다 */
   private forget() {

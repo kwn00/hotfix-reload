@@ -3,19 +3,21 @@
 // - claim: 판 번호를 찜한다. 처음이거나 찜만 하고 끝나지 않은 판이면 true (저장하기 전에 서버가 꺼진 판도 다시 올릴 수 있게)
 // - complete: 검증 결과와 입력 기록(압축)을 남긴다. 먼저 끝난 결과는 덮지 않는다. 나중에 규칙이 바뀌어도 기록으로 다시 검증할 수 있게 한다
 // - bests · rename: 순위와 이름. 순위를 세는 것은 board.ts 다 (두 저장소가 같은 함수로 센다)
+// - film: 다시 보기에 줄 판 하나. 기록은 이때만, 그 판 하나만 읽는다 (순위를 읽을 때는 건드리지 않는다: 2천 명이면 16MB 다)
 // DATABASE_URL 이 있으면 PostgreSQL, 없으면 메모리(서버가 재시작되면 사라짐).
 import pg from 'pg';
-import { gzipSync } from 'node:zlib';
-import type { RunResult, ReplayLog } from '../src/shared/replay.ts';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import type { Film } from '../src/shared/board.ts';
+import { checkLog, type ReplayLog, type RunResult } from '../src/shared/replay.ts';
 import { sameKey } from '../src/shared/names.ts';
 
 /** version: 판을 시작한 게임 버전 */
 export interface RunStart { rid: string; seed: number; startedAt: number; version: string; replayVersion: number }
 /** 가림: 'name' = 이름만, 'all' = 순위에서 뺌 */
 export type Hidden = 'name' | 'all' | null;
-/** 한 사람의 가장 빠른 판. player · at · nameAt 은 줄을 세우는 데만 쓰고 밖으로 내보내지 않는다 */
+/** 한 사람의 가장 빠른 판. rid · version(시작한 버전) · player · at · nameAt 은 줄을 세우고 판을 찾는 데만 쓰고 밖으로 내보내지 않는다 */
 export interface Best {
-  player: string; record: number; deaths: number; kills: number; splits: (number | null)[] | null; at: number;
+  rid: string; version: string; player: string; record: number; deaths: number; kills: number; splits: (number | null)[] | null; at: number;
   name: string | null; nameAt: number | null; hidden: Hidden;
 }
 /** list: 빠른 순서. before: 순위가 생기기 전에 끝낸, 임자를 모르는 판 */
@@ -28,15 +30,17 @@ export interface RunStore {
   /** log: 완주한 판만 (아니면 null). 돌려주는 값: 이번에 적었는가 (다른 서버가 먼저 끝냈으면 false) */
   complete(rid: string, result: RunResult, log: ReplayLog | null, player: string | null): Promise<boolean>;
   bests(rules: number, limit: number): Promise<Bests>;
-  /** 이름을 적는다. null = 뺀다 (언제나 된다). 그 규칙의 저장된 완주가 없으면 false */
-  rename(player: string, name: string | null, rules: number): Promise<boolean>;
+  /** 되살려 볼 수 있는 완주. 모르는 판 · 순위에서 뺀 사람의 판 · 기록이 없거나 읽을 수 없는 판이면 null */
+  film(rid: string): Promise<Film | null>;
+  /** 이름을 적는다. null = 뺀다 (언제나 된다). 돌려주는 값: 적힌 뒤의 그 사람 (행이 없으면 null). 그 규칙의 저장된 완주가 없어 적지 못했으면 false */
+  rename(player: string, name: string | null, rules: number): Promise<Person | null | false>;
   close(): Promise<void>;
 }
 
 /** 순위표가 없던 마지막 버전. 그 뒤의 임자 없는 판은 열쇠를 보내지 않은 것이지 '순위가 생기기 전'이 아니다 */
 const BEFORE_BOARD = '0.6.0';
 
-interface Person { name: string | null; hidden: Hidden }
+export interface Person { name: string | null; hidden: Hidden }
 /** 이름을 바꾸는 규칙. moved: 이름을 적은 때를 지금으로 고친다 (같은 이름을 다시 보내면 차례를 잃지 않는다) */
 function renamed(was: Person, name: string | null): Person & { moved: boolean } {
   const same = name !== null && was.name !== null && sameKey(name) === sameKey(was.name);
@@ -45,7 +49,21 @@ function renamed(was: Person, name: string | null): Person & { moved: boolean } 
   return { name, hidden: was.hidden === 'name' ? null : was.hidden, moved: name !== null && !same };
 }
 
-interface MemRun { start: RunStart; result?: RunResult; player: string | null; at: number }
+/**
+ * 푼 기록의 크기 한도. 받는 본문(1MB, api.ts)을 다시 적으면 많아야 2.5배쯤이 된다: 한 항목이 둘로 늘고 각도의 글자가 길어진다.
+ * 압축은 천 배까지 불어나므로, 한도 없이 풀면 1MB 짜리 행 하나가 512MB 서버를 죽일 수 있다
+ */
+const MAX_LOG = 3 * 1024 * 1024;
+const packLog = (log: ReplayLog) => gzipSync(Buffer.from(JSON.stringify(log)));
+/** 적어 둔 글은 남이 보낸 것이다: 0.6.0 의 서버는 받은 글을 그대로 적었다. 검사하고 아는 것만 새로 담는다 */
+function unpackLog(gz: Buffer): ReplayLog | null {
+  let why: string | null = '풀 수 없어요'; // 오류의 글에는 기록의 조각이 들 수 있어 로그에 남기지 않는다
+  try { const l = JSON.parse(gunzipSync(gz, { maxOutputLength: MAX_LOG }).toString()) as ReplayLog; why = checkLog(l); if (why === null) return { v: l.v, ticks: l.ticks, e: l.e }; } catch { /* 아래로 */ }
+  console.error('[db] 적어 둔 기록을 읽지 못했어요', why); return null;
+}
+const asFilm = (seed: number, record: number, gz: Buffer): Film | null => { const log = unpackLog(gz); return log && { seed, record, log }; };
+
+interface MemRun { start: RunStart; result?: RunResult; gz: Buffer | null; player: string | null; at: number }
 export class MemoryStore implements RunStore {
   readonly kind = 'memory';
   private runs = new Map<string, MemRun>();
@@ -60,11 +78,11 @@ export class MemoryStore implements RunStore {
   }
   async claim(run: RunStart) {
     const r = this.runs.get(run.rid); if (r) return !r.result;
-    this.runs.set(run.rid, { start: run, player: null, at: 0 }); return true;
+    this.runs.set(run.rid, { start: run, gz: null, player: null, at: 0 }); return true;
   }
-  async complete(rid: string, result: RunResult, _log: ReplayLog | null, player: string | null) {
+  async complete(rid: string, result: RunResult, log: ReplayLog | null, player: string | null) {
     const r = this.runs.get(rid); if (!r || r.result) return false;
-    Object.assign(r, { result, player, at: this.now() }); if (result.won && player) this.person(player);
+    Object.assign(r, { result, gz: log && packLog(log), player, at: this.now() }); if (result.won && player) this.person(player);
     return true;
   }
   async bests(rules: number, limit: number): Promise<Bests> {
@@ -73,16 +91,20 @@ export class MemoryStore implements RunStore {
       if (!r?.won || start.replayVersion !== rules) continue;
       if (!player) { if (start.version === BEFORE_BOARD) before = { count: (before?.count ?? 0) + 1, best: Math.min(before?.best ?? Infinity, r.record) }; continue; }
       const { name = null, nameAt = null, hidden = null } = this.people.get(player) ?? {}, was = m.get(player);
-      const b: Best = { player, record: r.record, deaths: r.deaths, kills: r.kills, splits: r.splits, at, name, nameAt, hidden };
+      const b: Best = { rid: start.rid, version: start.version, player, record: r.record, deaths: r.deaths, kills: r.kills, splits: r.splits, at, name, nameAt, hidden };
       if (!was || order(b, was) < 0) m.set(player, b);
     }
     return { list: [...m.values()].sort(order).slice(0, limit), before };
   }
+  async film(rid: string) {
+    const r = this.runs.get(rid); if (!r?.result?.won || !r.gz || (r.player !== null && this.people.get(r.player)?.hidden === 'all')) return null;
+    return asFilm(r.start.seed, r.result.record, r.gz);
+  }
   async rename(player: string, name: string | null, rules: number) {
     if (name !== null && ![...this.runs.values()].some(r => r.player === player && r.result?.won && r.start.replayVersion === rules)) return false;
-    const p = name === null ? this.people.get(player) : this.person(player); if (!p) return true;
+    const p = name === null ? this.people.get(player) : this.person(player); if (!p) return null;
     const { moved, ...next } = renamed(p, name); Object.assign(p, next, moved ? { nameAt: this.now() } : {});
-    return true;
+    return { name: p.name, hidden: p.hidden };
   }
   async close() {}
   /** 시험용 */
@@ -133,9 +155,11 @@ const MIGRATE = [
 /** 이주의 차례 잠금 번호 (아무 수나. 바꾸지 않는다) */
 const MIGRATE_LOCK = 7070001;
 const BESTS = `SELECT b.*, p.name, (extract(epoch FROM p.name_at) * 1000)::float8 AS name_at, p.hidden FROM (
-  SELECT DISTINCT ON (player) player, record_ms, deaths, kills, splits, finished_at FROM runs
+  SELECT DISTINCT ON (player) rid, version, player, record_ms, deaths, kills, splits, finished_at FROM runs
   WHERE replay_version = $1 AND won AND player IS NOT NULL AND record_ms IS NOT NULL ORDER BY player, record_ms, finished_at
 ) b LEFT JOIN players p ON p.id = b.player ORDER BY b.record_ms, b.finished_at, b.player COLLATE "C" LIMIT $2`;
+const FILM = `SELECT r.seed, r.record_ms, r.log_gz FROM runs r LEFT JOIN players p ON p.id = r.player
+  WHERE r.rid = $1 AND r.won AND r.log_gz IS NOT NULL AND r.record_ms IS NOT NULL AND p.hidden IS DISTINCT FROM 'all'`;
 
 export class PostgresStore implements RunStore {
   readonly kind = 'postgres';
@@ -201,7 +225,7 @@ export class PostgresStore implements RunStore {
 
   async complete(rid: string, res: RunResult, log: ReplayLog | null, player: string | null): Promise<boolean> {
     await this.ensure();
-    const gz = log && gzipSync(Buffer.from(JSON.stringify(log)));
+    const gz = log && packLog(log);
     return this.tx(async c => {
       const r = await c.query(
         `UPDATE runs SET finished_at = now(), score = $2, won = $3, room = $4, kills = $5, deaths = $6, time_s = $7, ticks = $8, log_gz = $9, record_ms = $10, splits = $11, player = $12
@@ -219,23 +243,29 @@ export class PostgresStore implements RunStore {
       const { rows } = await c.query(BESTS, [rules, limit]);
       const b = (await c.query('SELECT count(*)::int AS count, min(record_ms) AS best FROM runs WHERE replay_version = $1 AND won AND player IS NULL AND version = $2 AND record_ms IS NOT NULL', [rules, BEFORE_BOARD])).rows[0];
       return {
-        list: rows.map(x => ({ player: x.player, record: x.record_ms, deaths: x.deaths, kills: x.kills, splits: x.splits, at: +x.finished_at, name: x.name, nameAt: x.name_at, hidden: x.hidden })),
+        list: rows.map(x => ({ rid: x.rid, version: x.version, player: x.player, record: x.record_ms, deaths: x.deaths, kills: x.kills, splits: x.splits, at: +x.finished_at, name: x.name, nameAt: x.name_at, hidden: x.hidden })),
         before: b.count ? { count: b.count, best: b.best } : null,
       };
     });
   }
 
-  async rename(player: string, name: string | null, rules: number): Promise<boolean> {
+  async film(rid: string): Promise<Film | null> {
+    await this.ensure();
+    const x = await this.tx(async c => (await c.query(FILM, [rid])).rows[0]);
+    return x ? asFilm(x.seed, x.record_ms, x.log_gz) : null;
+  }
+
+  async rename(player: string, name: string | null, rules: number): Promise<Person | null | false> {
     await this.ensure();
     return this.tx(async c => {
       if (name !== null) {
         if (!(await c.query('SELECT 1 FROM runs WHERE player = $1 AND won AND replay_version = $2 AND record_ms IS NOT NULL LIMIT 1', [player, rules])).rowCount) return false;
         await this.join(c, player);
       }
-      const was = (await c.query('SELECT name, hidden FROM players WHERE id = $1 FOR UPDATE', [player])).rows[0] as Person | undefined; if (!was) return true;
+      const was = (await c.query('SELECT name, hidden FROM players WHERE id = $1 FOR UPDATE', [player])).rows[0] as Person | undefined; if (!was) return null;
       const p = renamed(was, name);
       await c.query('UPDATE players SET name = $2, hidden = $3, name_at = CASE WHEN $4 THEN now() ELSE name_at END WHERE id = $1', [player, p.name, p.hidden, p.moved]);
-      return true;
+      return { name: p.name, hidden: p.hidden };
     });
   }
 

@@ -5,10 +5,20 @@ import { ICON, sprite } from './sprites.ts';
 /** 한글을 조립하는 중에 누른 키는 글자를 끝내는 것이지 고르거나 닫는 것이 아니다 (229 는 조립이 끝난 것으로 먼저 알려 주는 브라우저) */
 export const composing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;
 
+/** 잇달아 누른 Esc 는 한 번으로 본다(ms): 창을 닫은 손이 그 뒤에 있던 것(보고서 · 멈춤 메뉴 · 밑의 창)까지 닫거나, Esc 로 연 창을 그 손이 도로 닫지 않게 */
+const TWICE = 400; let esc: KeyboardEvent | null = null;
+/** 마지막으로 받은 Esc 뒤로 창이 열리거나 닫혔는가. 창과 상관없는 Esc(장면 건너뛰기 등)는 건드리지 않는다 */
+let turned = false;
+globalThis.addEventListener?.('keydown', e => { // 시험(node)에는 없다
+  if (e.code !== 'Escape' || e.repeat || composing(e)) return; if (turned && esc !== null && e.timeStamp - esc.timeStamp < TWICE) { e.preventDefault(); e.stopImmediatePropagation(); return; } // 듣지 않은 것은 세지 않는다: 계속 두드리면 0.4초마다 하나씩은 듣는다
+  esc = e; turned = false;
+}, true);
+
+type Keys = readonly (readonly [key: string, does: string])[];
 export class Dialog {
-  readonly root = el('dialog.dlg'); readonly body = el('div.dbody');
+  readonly root = el('dialog.dlg'); readonly body = el('div.dbody'); private foot = el('div.dfoot');
   onClose: (() => void) | null = null;
-  constructor(title: string, o: { cls?: string; hint?: string; close?: boolean; /** 아래 도움말: [키, 하는 일]. 없으면 고르기 · 확인 · 닫기(hint) */ keys?: readonly (readonly [string, string])[] } = {}) {
+  constructor(title: string, o: { cls?: string; hint?: string; close?: boolean; /** 아래 도움말: [키, 하는 일]. 없으면 고르기 · 확인 · 닫기(hint) */ keys?: Keys } = {}) {
     if (o.cls) this.root.classList.add(...o.cls.split(' '));
     const h = el('h2', title), id = `dlg-${Math.random().toString(36).slice(2, 8)}`; h.id = id; this.root.setAttribute('aria-labelledby', id);
     this.root.tabIndex = -1; // 창 안의 빈 곳을 눌러도 초점이 창에 남는다 (밖으로 나가면 화살표가 듣지 않는다)
@@ -17,8 +27,8 @@ export class Dialog {
       const x = el('button.x', sprite(ICON.cross)); x.type = 'button'; x.setAttribute('aria-label', '닫기');
       x.addEventListener('click', () => { beep.play('back'); this.close(); }); bar.append(x);
     }
-    const keys = o.keys ?? [['↑↓', '고르기'], ['Enter', '확인'], ['Esc', o.hint ?? '닫기']]; this.root.append(bar, this.body, el('div.dfoot', ...keys.flatMap(([k, t]) => [cap(k), el('span', t)])));
-    this.root.addEventListener('close', () => { this.root.remove(); this.onClose?.(); });
+    this.keys(o.keys ?? [['↑↓', '고르기'], ['Enter', '확인'], ['Esc', o.hint ?? '닫기']]); this.root.append(bar, this.body, this.foot);
+    this.root.addEventListener('close', () => { turned = true; this.root.remove(); this.onClose?.(); });
     this.root.addEventListener('keydown', e => {
       e.stopPropagation(); if (composing(e)) { if (e.code === 'Escape') e.preventDefault(); return; }
       if (e.repeat && (e.code === 'Enter' || e.code === 'Escape')) { e.preventDefault(); return; } // 창을 연 키를 계속 누르고 있는 것은 고른 것이 아니다
@@ -28,15 +38,19 @@ export class Dialog {
     this.root.addEventListener(
       'mousedown',
       e => {
-        if (e.target !== this.root || o.close === false) return; const r = this.root.getBoundingClientRect();
+        if (e.target !== this.root || o.close === false || e.detail > 1) return; // 이 창을 연 단추를 두 번 누른 것은 바깥을 누른 것이 아니다
+        const r = this.root.getBoundingClientRect();
         if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) this.close();
       }
     );
   }
   get isOpen() { return this.root.open; }
+  /** 아래 도움말을 바꾼다 */
+  keys(k: Keys) { this.foot.replaceChildren(...k.flatMap(([key, t]) => [cap(key), el('span', t)])); }
   open() {
-    if (this.root.open) return; document.body.append(this.root); this.root.showModal();
-    (this.body.querySelector<HTMLElement>('[data-first], button:not([disabled]), input') ?? this.root).focus({ preventScroll: true });
+    if (this.root.open) return; turned = true; esc?.preventDefault(); // 이 창을 연 Esc 가 하던 일(창 닫기)을 이 창에 하지 않게. 지난 것이면 아무 일도 없다
+    document.body.append(this.root); this.root.showModal(); const at = (q: string) => this.body.querySelector<HTMLElement>(q);
+    (at('[data-first]') ?? at('button:not([disabled]), input') ?? this.root).focus({ preventScroll: true }); // 한 번에 찾으면 처음 고를 것이 아니라 앞에 있는 것이 나온다
   }
   close() { if (this.root.open) this.root.close(); }
 }

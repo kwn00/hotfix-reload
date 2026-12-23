@@ -147,3 +147,12 @@ test('실제로 돌린 판: 모든 방에서 신호가 온전하고, 한 프레�
   }
   assert.ok(seen > 1000);
 });
+test('소리를 내지 않던 동안(다시 보기의 4배속 · 옮기기)의 일은 다시 들릴 때 한꺼번에 나지 않는다', () => {
+  const st = newGame(3), p = new Player(st); st.enemies = [makeEnemy(st, 'debt', st.p.x + 200, st.p.y)]; p.show(); const e = snapshot(st).enemies[0], n = p.all.length;
+  p.mode = 'hold'; p.show({ enemies: [{ ...e, x: e.x - 20, hp: e.hp - 1, alert: true }] }); p.show({ enemies: [{ ...e, x: e.x - 120, hp: e.hp - 2, alert: true, phase: 'charge' }] }); assert.equal(p.all.length, n);
+  p.mode = 'play'; p.show({ enemies: [{ ...e, x: e.x - 121, hp: e.hp - 2, alert: true, phase: 'charge' }] }); assert.deepEqual(names(p.all.slice(n)).filter(x => ['foeHit', 'spot', 'foeStep', 'ventOpen', 'charge'].includes(x)), []);
+  // 경보: 지나간 박자를 몰아서 내지 않는다. 그사이에 부서졌으면 끊는다
+  const s7 = newGame(3); enterRoom(s7, 7); const q = new Player(s7), a = s7.sirens[0], at = (t: number, alive = true) => ({ sirens: [{ id: a.id, x: a.x, y: a.y, alive, t }] }), count = () => q.all.filter(c => c.sound === 'siren').length;
+  q.show(at(SIREN.time)); q.mode = 'hold'; for (let t = SIREN.time; t > 0.8; t -= 0.1) q.show(at(t)); q.show(at(0.78)); const was = count(); q.mode = 'play'; q.show(at(0.75)); assert.ok(count() - was <= 1, String(count() - was));
+  q.mode = 'hold'; const r = q.show(at(-1, false)); assert.ok(r.stops.includes('siren')); assert.equal(r.siren, false);
+});

@@ -9,11 +9,15 @@ export type ServerState = 'ready' | 'waking' | 'offline';
 let up: Promise<boolean> = Promise.resolve(false);
 /** 이미 보낸 wake() 가 끝날 때까지 기다린다 (새로 깨우지 않는다). 깨어 있으면 바로 true */
 export const serverUp = (): Promise<boolean> => up;
+/** 우리 서버가 마지막으로 대답한 때 (아직 없으면 0) · 지금 깨우고 있는가 */
+let heard = 0, waking = false;
 /** 우리 서버가 대답했다 */
-export const alive = () => { up = Promise.resolve(true); };
+export const alive = () => { heard = Date.now(); up = Promise.resolve(true); };
+/** 마지막 대답이 오래되어 서버가 다시 잠들었을 수 있는가. 무료 서버는 15분 동안 접속이 없으면 잠든다 */
+export const dozing = (now = Date.now()) => !waking && heard > 0 && now - heard > 14 * 60_000;
 /** 무료 서버는 쉬다가 깨어나는 데 1분쯤 걸린다. 화면이 뜨자마자, 그리고 완주가 가까워지면 미리 깨운다 */
 export function wake(on: (s: ServerState) => void): Promise<boolean> {
-  on('waking'); return up = knock().then(ok => { on(ok ? 'ready' : 'offline'); return ok; });
+  waking = true; on('waking'); return up = knock().then(ok => { waking = false; if (ok) heard = Date.now(); on(ok ? 'ready' : 'offline'); return ok; });
 }
 async function knock(): Promise<boolean> {
   try { const r = await fetch('/healthz', { signal: AbortSignal.timeout(75_000) }); return r.ok && (r.headers.get('content-type') ?? '').includes('json'); } catch { return false; }

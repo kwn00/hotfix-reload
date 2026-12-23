@@ -22,6 +22,7 @@ export class Title {
   private logo = new Logo(3); private t = 0; private racked = false;
   private tag = el('p.tagline'); private reqName = el('b', '마지막으로 하나만'); private more = el('div.more2.hidden', el('p', '월요일 7시에 문제가 나면…'), el('p.dim', '(3줄 더 있음)'));
   private moreBtn: HTMLButtonElement;
+  private board = item('복구 순위', () => this.on.board());
   private resume = item('이어서 복구', () => this.on.resume(), { note: '', cls: 'resume' }); private news = item('새 소식', () => this.on.news(), { note: '' });
   private story = item('이야기', () => this.on.story(), { note: '' }); private replay = item('첫 장면 다시 보기', () => this.on.replay());
   private bestEl = el('b.best'); private bestBox = el('div.bestbox', sprite(ICON.clock, 2), el('div', el('span.lab', '내 가장 빠른 복구'), this.bestEl)); private last = el('p.lastrep');
@@ -40,7 +41,7 @@ export class Title {
     const pair = (...b: HTMLElement[]) => { const r = el('div.mrow', ...b); r.dataset.row = '1'; return r; };
     this.col.append(this.logo.root, this.tag,
       el('div.req', el('div.rq1', sprite(ICON.note), el('span', '승인 요청 1건'), el('i.badge', '1')), el('div.rq2', this.reqName, this.moreBtn), this.more, this.start), this.pend,
-      el('nav.menu', this.resume, pair(item('장전 연습', on.practice), item('복구 순위', on.board)), pair(item('사건 기록', on.codex), this.news), pair(item('설정', on.settings), this.story), pair(this.replay)), this.status);
+      el('nav.menu', this.resume, pair(item('장전 연습', on.practice), this.board), pair(item('사건 기록', on.codex), this.news), pair(item('설정', on.settings), this.story), pair(this.replay)), this.status);
     this.status.setAttribute('role', 'status'); this.pendText.setAttribute('role', 'status'); this.pend.tabIndex = -1;
     const side = el('div.tside', this.bestBox, this.last, this.lastBtn, this.server, el('p.ver', `v${APP_VERSION}`));
     this.root.append(el('div.tmain', this.col, side), el('div.tfoot', el('p', '배포 = 새 버전 내보내기 · 롤백 = 내보내기 전으로 되돌리기 · 온콜 = 고장 나면 달려가는 당번'),
@@ -99,6 +100,8 @@ export class Title {
     this.told = t; text(this.pendText, t); show(this.pend, true); this.fit();
   }
   close() { show(this.root, false); }
+  /** 순위 창이 닫혔다: 초점은 언제나 그 단추로. 다시 보기에서 돌아와 열린 창은 '시작' 위에 떠 있어, 그대로 두면 다음 Enter 가 새 판을 연다 */
+  toBoard() { if (this.isOpen) this.board.focus({ preventScroll: true }); }
   get isOpen() { return !this.root.classList.contains('hidden'); }
   setStory(on: boolean) {
     text(this.story.querySelector<HTMLElement>('.ml')!, on ? '이야기 끄기' : '이야기 켜기'); text(this.story.querySelector<HTMLElement>('.mn')!, on ? '' : '지금은 꺼져 있어요');

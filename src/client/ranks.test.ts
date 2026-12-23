@@ -1,16 +1,16 @@
 // 화면의 데이터: 기록 올리기 · 올리지 못한 기록 · 열쇠 · 이름 · 순위. 브라우저의 저장소와 서버를 흉내 내어 모든 갈래를 본다.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Board, BoardMe } from '../shared/board.ts';
-import { inputsOf } from '../shared/replay.ts';
+import type { Board, BoardMe, Film } from '../shared/board.ts';
+import { inputsOf, replay } from '../shared/replay.ts';
 import { NO_INPUT } from '../shared/runner.ts';
 import { playerId } from '../../server/board.ts';
 import { MemoryStore } from '../../server/store.ts';
 import { serveApi, tokenFor, win } from '../../server/testkit.ts';
 import { Session } from './session.ts';
 import { ClockMarks } from './story/index.ts';
-import { startRun, wake } from './ui/net.ts';
-import { fetchBoard, myName, putName, sendName, serverUp, type MyName } from './ui/ranks.ts';
+import { dozing, startRun, wake } from './ui/net.ts';
+import { fetchBoard, fetchFilm, myName, putName, sendName, serverUp, type MyName } from './ui/ranks.ts';
 import { best, bestBefore, claimRun, get, hasFiled, K, keep, keepPending, ownsRun, pendings, player, saveBest, set, setFiled, type Pending } from './ui/store.ts';
 import { lastReport, lateText, sending, sendLeft, Verdict } from './ui/verdict.ts';
 
@@ -235,6 +235,18 @@ test('순위 청하기: 답의 갈래. 내 줄이 오면 이름을 보낼 수 �
   const r = await ask(board({ me: me(5, { hidden: 'all', place: null }) })); assert.equal(r.kind === 'ok' && r.board.me?.hidden, 'all'); assert.equal(hasFiled(), true);
 });
 
+test('다시 볼 판 청하기: 답의 갈래. 받은 것은 모양을 보고, 틀 수 없는 판은 넘기지 않는다', async t => {
+  const id = 'a_-b/&?c', url = `/api/board/film?id=${encodeURIComponent(id)}`, net = browser(t), ask = async (a: Answer, sec = 1) => { net.answers[url] = [a]; const p = fetchFilm(id); await net.go(sec); return p; };
+  const log = win(12).log, film: Film = { seed: 12, record: ms(9), log }, with_ = (o: object) => [200, { ...film, ...o }] as const;
+  assert.deepEqual(await ask([200, { ...film, extra: '모르는 값' }]), { kind: 'ok', film }); assert.deepEqual(net.calls[0].head, {}); player('k'); assert.equal((await ask([200, film])).kind, 'ok'); assert.equal(net.calls.at(-1)!.head['X-Player'], player());
+  // 앞단의 404 · 503 은 우리 서버의 말이 아니다: 순위가 바뀌었다고 하지 않는다
+  for (const a of ['down', [404, '<html>'], [404, {}], [503, '<html>'], [500, { error: 'x' }], [200, '<html>'], [405, { error: 'x' }]] as Answer[]) assert.deepEqual(await ask(a), { kind: 'offline' }, JSON.stringify(a));
+  assert.deepEqual(await ask([404, { error: 'x' }]), { kind: 'gone' }); assert.deepEqual(await ask([503, { error: 'x' }]), { kind: 'db' }); assert.deepEqual(await ask([429, { error: 'x' }]), { kind: 'busy' });
+  const bad = [with_({ seed: 1.5 }), with_({ seed: '12' }), with_({ seed: undefined }), with_({ record: 0 }), with_({ record: null }), with_({ log: null }), with_({ log: { ...log, v: log.v + 1 } }), with_({ log: { ...log, e: [[1, 5, 0, 0, 0]] } }), with_({ log: { ...log, ticks: 1 } }), [200, null], [200, {}]] as Answer[];
+  for (const a of bad) assert.deepEqual(await ask(a), { kind: 'bad' }, JSON.stringify(a).slice(0, 80));
+  const at = Date.now(), p = ask('hang', 16); void p.then(() => assert.equal(Date.now() - at, 16_000)); assert.deepEqual(await p, { kind: 'offline' });
+});
+
 test('서버가 깨었는가: 이미 보낸 것을 기다리고, 새로 깨우지 않는다', async t => {
   const net = browser(t, { '/healthz': ['hang', 'down', [200, '<html>'], [200, { ok: true }]], '/api/run/start': [[200, { token: 't', seed: 1 }]], [BOARD]: [board()] }), seen: string[] = [], knock = () => wake(s => seen.push(s));
   void knock(); let up: boolean | null = null; void serverUp().then(x => { up = x; }); await net.go(70); assert.equal(up, null); await net.go(6); assert.equal(up, false); assert.equal(net.calls.length, 1);
@@ -242,6 +254,12 @@ test('서버가 깨었는가: 이미 보낸 것을 기다리고, 새로 깨우�
   // 처음에 닿지 않았어도 나중에 우리 서버가 대답하면 깨어 있는 것이다
   net.answers['/healthz'] = ['down']; await Promise.all([knock(), net.go(1)]); assert.equal(await serverUp(), false); await startRun(new AbortController().signal); assert.equal(await serverUp(), true);
   await Promise.all([knock(), net.go(1)]); assert.equal(await serverUp(), false); await fetchBoard(); assert.equal(await serverUp(), true); assert.equal(net.to('/healthz').length, 6);
+});
+
+test('한동안 말을 걸지 않았으면 잠들었을 수 있다: 대답할 때마다 다시 세고, 깨우는 중에는 또 깨우지 않는다', async t => {
+  const net = browser(t, { '/healthz': [[200, { ok: true }], 'hang'], [BOARD]: [board()] }), min = 60_000, after = (n: number) => dozing(Date.now() + n * min);
+  await Promise.all([wake(() => { /* */ }), net.go(1)]); assert.deepEqual([after(0), after(13.9), after(14.1)], [false, false, true]); t.mock.timers.setTime(Date.now() + 14.1 * min); assert.ok(dozing()); await fetchBoard(); assert.ok(!dozing()); assert.ok(after(14.1));
+  void wake(() => { /* */ }); assert.ok(!after(20)); await net.go(76); assert.ok(after(20)); await fetchBoard();
 });
 
 test('진짜 서버와: 완주 → 저장 실패 → 다시 올림 → 순위 · 이름, 답을 잃은 완주, 가려진 이름', async t => {
@@ -258,5 +276,7 @@ test('진짜 서버와: 완주 → 저장 실패 → 다시 올림 → 순위 ·
   // 서버는 저장했는데 답을 잃었다: 다시 올리면 저장된 결과와 순위가 온다. 가려진 이름은 다음 완주에도 되살아나지 않는다
   store.hide(playerId(player())!, 'name'); lose = 1; calls = []; const b = new Verdict(fast.s, new ClockMarks(), () => {}); await until(() => b.rank.state === 'ok'); assert.deepEqual(calls, [FIN, FIN]); assert.deepEqual([b.verify, b.newBest, b.rank.me?.record, b.rank.me?.place, b.rank.me?.name, b.rank.me?.hidden], ['ok', true, fast.w.result.record, 1, null, 'name']);
   assert.deepEqual(await putName('밤샘'), { kind: 'ok', me: { place: 1, record: fast.w.result.record, name: '밤샘', hidden: null } }); assert.equal(b.rank.me?.name, '밤샘'); const r = await fetchBoard(); assert.ok(r.kind === 'ok' && r.board.rows.length === 1 && r.board.rows[0].me && r.board.rows[0].name === '밤샘');
+  // 내 줄의 판을 받아 되살리면 순위에 적힌 시간에 끝난다. 순위에 없는 판이면 '그사이 바뀜'
+  const f = await fetchFilm(r.board.rows[0].film!); assert.ok(f.kind === 'ok' && f.film.record === fast.w.result.record); assert.deepEqual(replay(f.film.seed, f.film.log), fast.w.result); assert.deepEqual(await fetchFilm('x'.repeat(16)), { kind: 'gone' });
   assert.deepEqual(await putName('시발'), { kind: 'no', why: 'bad' }); assert.equal(myName().name, '밤샘'); assert.equal((await putName(null)).kind, 'ok'); assert.equal(b.rank.me?.name, null);
 });

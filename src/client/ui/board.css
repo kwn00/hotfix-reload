@@ -1,5 +1,5 @@
 /* 복구 순위 창. 칸의 너비는 글자 크기의 정수배(em)다: 점 크기와 글자 크기가 따로 뛰는 창에서도 숫자가 칸을 넘지 않고, 오른쪽에 맞춘 글자가 반 점에 걸리지 않는다 */
-.board { --fr: var(--fb); width: 54em; height: calc(var(--p) * 380); font: var(--fr); }
+.board { --fr: var(--fb); width: 55em; height: calc(var(--p) * 380); font: var(--fr); }
 @media (max-height: 740px), (max-width: 1100px) { .board { --fr: var(--fs); width: 58em; } }
 .board .dbody { padding: calc(var(--p) * 5) calc(var(--p) * 8) calc(var(--p) * 6); gap: calc(var(--p) * 3); overflow: hidden; }
 .btop { flex: none; display: flex; justify-content: space-between; gap: calc(var(--p) * 8); font: var(--fs); color: var(--sub); white-space: nowrap; }
@@ -8,7 +8,7 @@
 .bcols { flex: none; overflow: hidden; scrollbar-gutter: stable; }
 .bcols .br > span { font: var(--fs); color: var(--sub); }
 .br {
-  display: grid; grid-template-columns: 3em minmax(0, 1fr) calc(var(--p) * 9) 5em repeat(3, 4em) 4em 3em; column-gap: calc(var(--p) * 5); align-items: center; width: 100%;
+  display: grid; grid-template-columns: 3em calc(var(--p) * 4) minmax(0, 1fr) calc(var(--p) * 9) 5em repeat(3, 4em) 4em 3em; column-gap: calc(var(--p) * 5); align-items: center; width: 100%;
   padding: calc(var(--p) * 1) calc(var(--p) * 4) calc(var(--p) * 2); font: var(--fr); color: var(--fg); white-space: nowrap;
 }
 .br > span { text-align: right; }
@@ -31,13 +31,18 @@
   box-shadow: inset calc(var(--p) * 1) 0 0 var(--yellow), 0 calc(var(--p) * -1) 0 var(--ink2), 0 var(--p) 0 var(--ink2);
 }
 .br.me :is(.rk, .rec, .nm, .anon) { color: var(--yellow); }
+/* 지나가는 마우스는 고르지 않고 밝히기만 한다 */
+.blist .br:hover { background: var(--s0); }
 /* 고른 줄: 초점이 단추에 가 있으면 어두운 초록, 줄에 있으면 메뉴와 같은 초록 */
 .blist .br.sel { background: var(--greenk); }
+.br.sel :is(.anon, .dup, .act) { color: var(--sub1); }
 .blist .br:focus { outline: none; background: var(--green); }
 .blist .br:focus > *, .blist .br:focus > .nm > span { color: var(--ink); }
 .blist .br:focus .dup { color: #1f3d28; }
+.br:focus > .fmark { filter: brightness(0.1); }
 .cmp { flex: none; padding: calc(var(--p) * 1) calc(var(--p) * 4) 0; white-space: nowrap; overflow: hidden; }
 .cmp p + p { color: var(--sub); }
+.cmp :is(.cant, .tip) { color: var(--hi); }
 .cmp .good { color: var(--green); }
 .cmp .slow { color: var(--yellow); }
 .bnote { flex: none; padding: 0 calc(var(--p) * 4); font: var(--fs); color: var(--sub); }
