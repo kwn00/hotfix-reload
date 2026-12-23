@@ -31,10 +31,10 @@ export const result = (o: Partial<RunResult>): RunResult => ({ won: true, room: 
 export interface Reply { status: number; text: string; body: Record<string, any>; type: string | null }
 /** 화면처럼 부른다. ip 는 CLIENT_IP_HEADER 로 넘긴다 */
 export function caller(port: number, origin?: string) {
-  const call = async (method: string, path: string, { key, token, body, ip = '1.1.1.1' }: { key?: string; token?: string; body?: unknown; ip?: string } = {}): Promise<Reply> => {
-    const h: Record<string, string> = { 'x-test-ip': ip, ...(key ? { 'X-Player': key } : {}), ...(token ? { 'X-Run-Token': token } : {}), ...(origin && method !== 'GET' ? { Origin: origin } : {}) };
+  const call = async (method: string, path: string, { key, token, body, ip = '1.1.1.1', head = {} }: { key?: string; token?: string; body?: unknown; ip?: string; head?: Record<string, string> } = {}): Promise<Reply> => {
+    const h: Record<string, string> = { ...head, 'x-test-ip': ip, ...(key ? { 'X-Player': key } : {}), ...(token ? { 'X-Run-Token': token } : {}), ...(origin && method !== 'GET' ? { Origin: origin } : {}) };
     const r = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: h, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) }), text = await r.text();
-    return { status: r.status, text, body: JSON.parse(text), type: r.headers.get('content-type') };
+    return { status: r.status, text, body: text ? JSON.parse(text) : {}, type: r.headers.get('content-type') };
   };
   return { call, finish: (token: string, log: unknown, o: { key?: string; ip?: string } = {}) => call('POST', '/api/run/finish', { ...o, token, body: { log } }), board: (key?: string) => call('GET', '/api/board', { key }), film: (id: string, o: { key?: string; ip?: string } = {}) => call('GET', `/api/board/film?id=${id}`, o), name: (key: string, name: unknown) => call('POST', '/api/board/name', { key, body: { name } }) };
 }
@@ -54,7 +54,7 @@ export function hold(port: number, token: string, ip: string, size = 0) {
   return { text: () => text, drop: () => s.destroy() };
 }
 
-/** 진짜 서버를 다른 프로세스로 띄운다 */
+/** 진짜 서버를 다른 프로세스로 띄운다. term: 끄는 신호를 보내고, 끝날 때까지 걸린 시간과 끝난 코드 (stop 은 그냥 죽인다) */
 export async function spawnServer(env: Record<string, string>) {
   const p = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
     cwd: fileURLToPath(new URL('..', import.meta.url)), env: { ...process.env, PORT: '0', DATABASE_URL: '', NODE_ENV: 'test', CLIENT_IP_HEADER: 'x-test-ip', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -62,7 +62,8 @@ export async function spawnServer(env: Record<string, string>) {
   const port = await new Promise<number>((ok, no) => {
     let t = ''; p.stdout.on('data', d => { t += d; const m = /localhost:(\d+)/.exec(t); if (m) ok(Number(m[1])); }); p.on('exit', c => no(new Error(`서버가 뜨지 않았다 (${c}) ${err}`)));
   });
-  return { port, errors: () => err, alive: () => p.exitCode === null && p.signalCode === null, stop: () => new Promise<void>(ok => { if (p.exitCode !== null) return ok(); p.on('exit', () => ok()); p.kill('SIGKILL'); }) };
+  const term = (sig: 'SIGTERM' | 'SIGINT' = 'SIGTERM') => new Promise<{ code: number | null; ms: number }>(ok => { const at = Date.now(); p.on('exit', code => ok({ code, ms: Date.now() - at })); p.kill(sig); });
+  return { port, term, errors: () => err, alive: () => p.exitCode === null && p.signalCode === null, stop: () => new Promise<void>(ok => { if (p.exitCode !== null) return ok(); p.on('exit', () => ok()); p.kill('SIGKILL'); }) };
 }
 
 /** 시험 파일들이 한 DB 를 함께 써도 부딪치지 않게, 시험마다 스키마를 따로 만든다 */

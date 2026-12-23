@@ -42,3 +42,6 @@ export function originAllowed(req: IncomingMessage): boolean {
   if (allowed.includes(origin)) return true;
   try { return new URL(origin).host === req.headers.host; } catch { return false; }
 }
+
+/** 추적 거부 신호 (Global Privacy Control · Do Not Track). 화면도 보고 보내지 않지만, 붙어 온 것은 서버도 세지 않는다 */
+export const uncounted = (req: IncomingMessage): boolean => req.headers['sec-gpc'] === '1' || req.headers.dnt === '1';

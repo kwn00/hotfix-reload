@@ -49,9 +49,15 @@ export class Practice {
     this.x0 = s.p.x; this.room = roomMsg(s); this.snap = snapshot(s);
   }
   get step(): Step { return STEPS[Math.min(this.i, STEPS.length - 1)]; }
-  /** 화면에 보여 줄 키 · 글. 문까지 가는 동안은 가는 법을 보여 준다 */
+  /**
+   * 화면에 보여 줄 키 · 글. 문까지 가는 동안은 가는 법과, 앞이 트였으면 탄창 줍는 법을 작은 글로 보여 준다.
+   * 줍기를 단계로 늘리지 않는다: 연습에서 사람을 잃는지 아직 모른다 (docs/design/trail-0.9.md). 이 단계에서는 E 가 열려 있어 정말로 주워진다
+   */
   get view(): Pick<Step, 'keys' | 'text' | 'sub'> {
-    if (this.step.id === 'door' && this.snap.prompt?.kind !== 'door') return { keys: ['D'], text: '오른쪽 끝 문까지 가요', sub: '앞을 막는 물건은 W 로 뛰어넘어요' };
+    if (this.step.id === 'door' && this.snap.prompt?.kind !== 'door') {
+      const { map, p } = this.runner.state, wall = [16, 40, 64].some(d => solid(map, p.x + d, p.y - 16));
+      return { keys: ['D'], text: '오른쪽 끝 문까지 가요', sub: wall ? '앞을 막는 물건은 W 로 뛰어넘어요' : '바닥의 노란 탄창도 E 로 주워요' };
+    }
     return this.step.id === 'dodge' && this.why ? { ...this.step, sub: this.why } : this.step;
   }
   /** 바로 지금 뛰면 된다 (키를 밝힌다) */
@@ -127,5 +133,10 @@ export class Practice {
   private next(ev: string[]) {
     const was = this.step.id; this.i++; this.idle = 0; this.since = this.t;
     if (was === 'lock' && ev.includes('eject')) this.i++; // 안내를 다 읽기 전에 R 을 눌렀다
+    // 줍기를 말하는 단계다. 발밑의 것은 방금 내가 뺀 빈 탄창이라 치우고(진짜 판에서도 그것은 권하지 않는다), 앞길에 주울 것이 없으면(탄을 다 빗맞힌 사람) 하나 놓는다
+    if (this.step.id === 'door') {
+      const s = this.runner.state; s.mags = s.mags.filter(m => m.rounds > 0);
+      if (!s.mags.some(m => m.x > s.p.x + 30 && m.x < 29 * TILE)) s.mags.push({ id: s.nextId++, x: Math.max(s.p.x, Math.min(s.p.x + 4 * TILE, 28.5 * TILE)), y: 11 * TILE, rounds: 5 });
+    }
   }
 }

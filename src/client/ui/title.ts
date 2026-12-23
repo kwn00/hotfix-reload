@@ -1,15 +1,17 @@
 // 타이틀: 뒤에는 옥상의 3D 장면이 살아 있고, 왼쪽에 로고와 승인 요청 한 건. 시작 단추가 곧 이야기의 시작이다 (읽지 않고 누르는 승인).
 import { APP_VERSION } from '../../shared/releases.ts';
 import { fmtRecord } from '../format.ts';
+import { COUNT } from '../story/data-text.ts';
 import { button, item } from './dialog.ts';
 import { arrows, beep, el, show, text } from './dom.ts';
 import { Logo } from './logo.ts';
 import type { ServerState } from './net.ts';
 import { dither, ICON, sprite } from './sprites.ts';
 import { best, get, K, readLast } from './store.ts';
+import type { Counting } from './trail.ts';
 
 export interface TitleActs {
-  start(): void; resume(): void; practice(): void; board(): void; codex(): void; settings(): void; news(): void; story(): void; replay(): void; retry(): void; last(): void
+  start(): void; resume(): void; practice(): void; board(): void; codex(): void; settings(): void; news(): void; story(): void; replay(): void; retry(): void; last(): void; count(): void
 }
 /** pending: 서버에 저장되지 않은 완주 기록 (sending = 지금 올리는 중). token 이 없는 판은 이어서 해도 기록이 남지 않는다 */
 export interface TitleState { saved: { room: string; record: number; token: string | null } | null; pending: 'no' | 'waiting' | 'sending'; news: boolean; replay: boolean }
@@ -28,6 +30,7 @@ export class Title {
   private bestEl = el('b.best'); private bestBox = el('div.bestbox', sprite(ICON.clock, 2), el('div', el('span.lab', '내 가장 빠른 복구'), this.bestEl)); private last = el('p.lastrep');
   private lastBtn = button('지난 보고서 보기', () => this.on.last(), 'small');
   private server = el('p.server', el('i.lamp'), el('span')); private status = el('p.tstatus'); private retry = button('다시 올리기', () => this.on.retry(), 'small');
+  private countText = el('span'); private count = el('div.cnt', this.countText, button(COUNT.line.open, () => this.on.count(), 'small'));
   private pendText = el('span'); private pend = el('div.pend.hidden', this.pendText, this.retry); private col = el('div.tcol');
   /** 이번에 연 타이틀에서 노란 줄이 떴는가 · 남은 기록이 없는가 · 그 자리에 적은 답 */
   private slot = false; private none = true; private told = '';
@@ -43,7 +46,7 @@ export class Title {
       el('div.req', el('div.rq1', sprite(ICON.note), el('span', '승인 요청 1건'), el('i.badge', '1')), el('div.rq2', this.reqName, this.moreBtn), this.more, this.start), this.pend,
       el('nav.menu', this.resume, pair(item('장전 연습', on.practice), this.board), pair(item('사건 기록', on.codex), this.news), pair(item('설정', on.settings), this.story), pair(this.replay)), this.status);
     this.status.setAttribute('role', 'status'); this.pendText.setAttribute('role', 'status'); this.pend.tabIndex = -1;
-    const side = el('div.tside', this.bestBox, this.last, this.lastBtn, this.server, el('p.ver', `v${APP_VERSION}`));
+    const side = el('div.tside', this.bestBox, this.last, this.lastBtn, this.server, this.count, el('p.ver', `v${APP_VERSION}`));
     this.root.append(el('div.tmain', this.col, side), el('div.tfoot', el('p', '배포 = 새 버전 내보내기 · 롤백 = 내보내기 전으로 되돌리기 · 온콜 = 고장 나면 달려가는 당번'),
       el('p', '남은 탄은 화면에 안 나와요. 직접 세세요. 두 방 맞으면 그 방 처음부터.')));
     this.root.addEventListener('keydown', e => { if (arrows(this.root, e, () => beep.play('move'))) e.stopPropagation(); });
@@ -107,6 +110,8 @@ export class Title {
     text(this.story.querySelector<HTMLElement>('.ml')!, on ? '이야기 끄기' : '이야기 켜기'); text(this.story.querySelector<HTMLElement>('.mn')!, on ? '' : '지금은 꺼져 있어요');
   }
   setServer(s: ServerState) { this.server.className = `server ${s}`; text(this.server.querySelector('span')!, SERVER[s]); }
+  /** 이름 없이 세고 있는가. 셀 수 없는 브라우저(추적 거부 · 저장이 막힘)에는 보이지 않는다 */
+  setCount(c: Counting) { show(this.count, c === 'on' || c === 'off'); text(this.countText, c === 'on' ? COUNT.line.on : COUNT.line.off); }
   /** see: 낮은 창에서 칸이 스크롤되면 글이 보이게 내린다 (저절로 온 말이면 하지 않는다: 메뉴가 손 밑에서 움직인다) */
   say(t: string, see = true) {
     const on = !!t; text(this.status, t); if (this.status.classList.contains('hidden') === on) { show(this.status, on); this.fit(); }

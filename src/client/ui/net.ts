@@ -2,6 +2,7 @@
 import type { BoardMe, FinishBoard } from '../../shared/board.ts';
 import type { ReplayLog } from '../../shared/replay.ts';
 import { APP_VERSION } from '../../shared/releases.ts';
+import type { Open } from '../../shared/trail.ts';
 import { player } from './store.ts';
 
 export type ServerState = 'ready' | 'waking' | 'offline';
@@ -15,12 +16,12 @@ let heard = 0, waking = false;
 export const alive = () => { heard = Date.now(); up = Promise.resolve(true); };
 /** 마지막 대답이 오래되어 서버가 다시 잠들었을 수 있는가. 무료 서버는 15분 동안 접속이 없으면 잠든다 */
 export const dozing = (now = Date.now()) => !waking && heard > 0 && now - heard > 14 * 60_000;
-/** 무료 서버는 쉬다가 깨어나는 데 1분쯤 걸린다. 화면이 뜨자마자, 그리고 완주가 가까워지면 미리 깨운다 */
-export function wake(on: (s: ServerState) => void): Promise<boolean> {
-  waking = true; on('waking'); return up = knock().then(ok => { waking = false; if (ok) heard = Date.now(); on(ok ? 'ready' : 'offline'); return ok; });
+/** 무료 서버는 쉬다가 깨어나는 데 1분쯤 걸린다. 화면이 뜨자마자, 그리고 완주가 가까워지면 미리 깨운다. open = 게임을 연 횟수에 더할 것 (처음 두드릴 때 한 번. trail.ts 의 opened) */
+export function wake(on: (s: ServerState) => void, open?: Open): Promise<boolean> {
+  waking = true; on('waking'); return up = knock(open).then(ok => { waking = false; if (ok) heard = Date.now(); on(ok ? 'ready' : 'offline'); return ok; });
 }
-async function knock(): Promise<boolean> {
-  try { const r = await fetch('/healthz', { signal: AbortSignal.timeout(75_000) }); return r.ok && (r.headers.get('content-type') ?? '').includes('json'); } catch { return false; }
+export async function knock(open?: Open): Promise<boolean> {
+  try { const r = await fetch(open ? `/healthz?on=${open}` : '/healthz', { signal: AbortSignal.timeout(75_000) }); return r.ok && (r.headers.get('content-type') ?? '').includes('json'); } catch { return false; }
 }
 
 export type Start = { kind: 'ok'; token: string; seed: number; /** 토큰을 받은 때 */ at: number } | { kind: 'old' } | { kind: 'offline' };

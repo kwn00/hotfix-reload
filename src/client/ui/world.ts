@@ -30,8 +30,9 @@ export class World {
     this.root.append(...this.arrows, this.tag, this.read, this.prompt, ...this.rings.map(r => r.box)); this.root.setAttribute('aria-hidden', 'true');
     this.bar = parent.querySelector('.bossbar'); parent.append(this.root);
   }
-  reset() {
-    this.tagId = -1; this.readId = ''; this.junk.reset(); for (const e of [this.prompt, this.tag, this.read, ...this.arrows, ...this.rings.map(r => r.box)]) show(e, false);
+  /** junk: 이어서 돌아온 방에서 내가 이미 뺀 빈 탄창 */
+  reset(junk?: Junk) {
+    this.tagId = -1; this.readId = ''; this.junk.reset(junk); for (const e of [this.prompt, this.tag, this.read, ...this.arrows, ...this.rings.map(r => r.box)]) show(e, false);
   }
 
   /** quiet: 카드를 보여 주는 중 (안내 · 이름표를 띄우지 않는다) */

@@ -152,6 +152,8 @@
 }
 .tside .bt { pointer-events: auto; margin: var(--p); }
 .tside > p { padding: calc(var(--p) * 1) calc(var(--p) * 4); background: rgba(11, 11, 18, 0.82); }
+.cnt { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: calc(var(--p) * 1) calc(var(--p) * 2); }
+.cnt > span { padding: calc(var(--p) * 1) calc(var(--p) * 4); background: rgba(11, 11, 18, 0.82); text-wrap: balance; }
 .bestbox {
   display: flex; align-items: center; gap: calc(var(--p) * 6); padding: calc(var(--p) * 4) calc(var(--p) * 7); text-align: left; background: rgba(11, 11, 18, 0.88);
   --line: var(--yellowd); box-shadow: var(--frame); margin: var(--p);
