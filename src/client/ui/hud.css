@@ -203,6 +203,8 @@
 .arow { display: flex; align-items: center; gap: calc(var(--p) * 4); font: var(--fs); color: var(--hi); }
 .arow .lab { width: 3.4em; white-space: nowrap; } /* 글자 크기로 잰다: 작은 글은 점 배수로 커지지 않아, 점으로 재면 두 줄로 꺾이는 크기가 있다 */
 .arow b { font: var(--fb); color: var(--yellow); }
+/* 낮은 창에서는 띠가 낮아 네 줄이 다 들어가지 않는다 */
+@media (max-height: 660px) { .console:not(.narrow) .arow b { font: var(--fs); } .console:not(.narrow) .ammo { row-gap: var(--p); } }
 .none { color: var(--o1); }
 .pipsrow { display: flex; gap: var(--p); }
 .pipsrow i { width: calc(var(--p) * 2); height: calc(var(--p) * 6); background: var(--s0); }
