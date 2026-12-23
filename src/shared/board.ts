@@ -1,4 +1,6 @@
-// 복구 순위: 서버와 화면이 주고받는 모양 (docs/design/leaderboard-0.7.md). 열쇠 · 해시 · 판 번호 · 시드는 어디에도 담지 않는다.
+// 복구 순위: 서버와 화면이 주고받는 모양 (docs/design/leaderboard-0.7.md · replay-0.8.md).
+// 열쇠 · 해시 · 판 번호는 어디에도 담지 않는다. 시드는 다시 보기의 답(Film)에만 담는다.
+import type { ReplayLog } from './replay.ts';
 
 /** 순위에 보이는 줄의 수 */
 export const BOARD_TOP = 100;
@@ -24,7 +26,11 @@ export interface BoardRow {
   /** 끝낸 날 (한국 날짜, YYYY-MM-DD). 몇 시였는지는 알려 주지 않는다 */
   day: string;
   me?: true;
+  /** 다시 보기를 청할 때 쓰는 값. 없으면 볼 수 없는 판이다 (0.7.0 까지의 판은 본인에게만 붙는다) */
+  film?: string;
 }
+/** GET /api/board/film 의 답: 그 판을 그대로 되살리는 데 필요한 것. record 는 되살린 결과와 견주는 값 */
+export interface Film { seed: number; record: number; log: ReplayLog }
 /**
  * 내 자리. name 은 남에게 보이는 것과 같다: 이름이 가려졌으면(hidden 'name') null 이고 dup 도 없다.
  * hidden 이 'all' 이면 순위에서 빠져 place 가 null 이다

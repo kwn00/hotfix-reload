@@ -1,8 +1,8 @@
 // 화면 쪽 모듈들의 약속: 흐름(main.ts) · 화면 틀(ui) · 이야기(story) · 소리(audio) · 연습(practice)이 서로 주고받는 것.
 import type { RoomMsg, SnapMsg } from '../shared/protocol.ts';
 
-/** 지금 무엇을 하고 있는가. scene = 이야기 장면(컷신), hold = 틱을 멈추고 카드를 보여 주는 중 */
-export type Mode = 'title' | 'scene' | 'hold' | 'play' | 'pause' | 'result' | 'practice';
+/** 지금 무엇을 하고 있는가. scene = 이야기 장면(컷신), hold = 틱을 멈추고 카드를 보여 주는 중, film = 끝난 판 다시 보기 */
+export type Mode = 'title' | 'scene' | 'hold' | 'play' | 'pause' | 'result' | 'practice' | 'film';
 
 // ---------- 소리 ----------
 export interface Volumes { master: number; sfx: number; music: number; amb: number; mute: boolean }
